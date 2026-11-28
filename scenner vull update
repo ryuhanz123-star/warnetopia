@@ -1,0 +1,641 @@
+
+--==================================================
+-- WARNETOPIA MAP & REMOTE SCANNER
+-- DELTA EXECUTOR - FULL MERGED VERSION
+--==================================================
+
+local Players = game:GetService("Players")
+local CoreGui = game:GetService("CoreGui")
+local UserInputService = game:GetService("UserInputService")
+
+local Player = Players.LocalPlayer
+
+--==================================================
+-- CONFIG
+--==================================================
+
+local GUI_NAME = "WARNETOPIA_MAP_REMOTE_SCANNER"
+local MAX_DISPLAY = 300
+
+-- Hapus GUI lama
+pcall(function()
+    local old = CoreGui:FindFirstChild(GUI_NAME)
+    if old then old:Destroy() end
+end)
+
+pcall(function()
+    local old = Player.PlayerGui:FindFirstChild(GUI_NAME)
+    if old then old:Destroy() end
+end)
+
+--==================================================
+-- GUI ROOT
+--==================================================
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = GUI_NAME
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+local ParentSuccess = pcall(function()
+    ScreenGui.Parent = CoreGui
+end)
+
+if not ParentSuccess then
+    ScreenGui.Parent = Player:WaitForChild("PlayerGui")
+end
+
+local Main = Instance.new("Frame")
+Main.Name = "Main"
+Main.Parent = ScreenGui
+Main.Size = UDim2.new(0, 590, 0, 440)
+Main.Position = UDim2.new(0.5, -295, 0.5, -220)
+Main.BackgroundColor3 = Color3.fromRGB(17, 17, 22)
+Main.BorderSizePixel = 0
+
+local MainCorner = Instance.new("UICorner")
+MainCorner.CornerRadius = UDim.new(0, 10)
+MainCorner.Parent = Main
+
+local MainStroke = Instance.new("UIStroke")
+MainStroke.Color = Color3.fromRGB(90, 70, 180)
+MainStroke.Thickness = 1.5
+MainStroke.Parent = Main
+
+--==================================================
+-- HEADER
+--==================================================
+
+local Header = Instance.new("Frame")
+Header.Parent = Main
+Header.Size = UDim2.new(1, 0, 0, 42)
+Header.BackgroundColor3 = Color3.fromRGB(28, 25, 40)
+Header.BorderSizePixel = 0
+
+local HeaderCorner = Instance.new("UICorner")
+HeaderCorner.CornerRadius = UDim.new(0, 10)
+HeaderCorner.Parent = Header
+
+local Title = Instance.new("TextLabel")
+Title.Parent = Header
+Title.Position = UDim2.new(0, 14, 0, 0)
+Title.Size = UDim2.new(1, -60, 1, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "WARNETOPIA  |  MAP & REMOTE SCANNER"
+Title.TextColor3 = Color3.fromRGB(220, 210, 255)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 13
+Title.TextXAlignment = Enum.TextXAlignment.Left
+
+local Close = Instance.new("TextButton")
+Close.Parent = Header
+Close.Size = UDim2.new(0, 32, 0, 28)
+Close.Position = UDim2.new(1, -38, 0, 7)
+Close.BackgroundColor3 = Color3.fromRGB(150, 45, 55)
+Close.Text = "X"
+Close.TextColor3 = Color3.new(1, 1, 1)
+Close.Font = Enum.Font.GothamBold
+Close.TextSize = 14
+Close.BorderSizePixel = 0
+
+local CloseCorner = Instance.new("UICorner")
+CloseCorner.CornerRadius = UDim.new(0, 6)
+CloseCorner.Parent = Close
+
+Close.MouseButton1Click:Connect(function()
+    ScreenGui:Destroy()
+end)
+
+--==================================================
+-- DRAG WINDOW
+--==================================================
+
+local dragging = false
+local dragStart
+local startPosition
+
+Header.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPosition = Main.Position
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and (
+        input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch
+    ) then
+        local delta = input.Position - dragStart
+
+        Main.Position = UDim2.new(
+            startPosition.X.Scale,
+            startPosition.X.Offset + delta.X,
+            startPosition.Y.Scale,
+            startPosition.Y.Offset + delta.Y
+        )
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
+    end
+end)
+
+--==================================================
+-- STATUS
+--==================================================
+
+local Stats = Instance.new("TextLabel")
+Stats.Parent = Main
+Stats.Position = UDim2.new(0, 12, 0, 48)
+Stats.Size = UDim2.new(1, -24, 0, 22)
+Stats.BackgroundTransparency = 1
+Stats.Text = "Status: Menunggu scan..."
+Stats.TextColor3 = Color3.fromRGB(180, 180, 190)
+Stats.Font = Enum.Font.Gotham
+Stats.TextSize = 11
+Stats.TextXAlignment = Enum.TextXAlignment.Left
+
+--==================================================
+-- TABS
+--==================================================
+
+local TabFrame = Instance.new("Frame")
+TabFrame.Parent = Main
+TabFrame.Position = UDim2.new(0, 12, 0, 76)
+TabFrame.Size = UDim2.new(1, -24, 0, 32)
+TabFrame.BackgroundTransparency = 1
+
+local function CreateButton(parent, name, text, size, position, color)
+    local button = Instance.new("TextButton")
+    button.Name = name
+    button.Parent = parent
+    button.Size = size
+    button.Position = position
+    button.BackgroundColor3 = color or Color3.fromRGB(42, 38, 58)
+    button.Text = text
+    button.TextColor3 = Color3.fromRGB(240, 240, 245)
+    button.Font = Enum.Font.GothamBold
+    button.TextSize = 10
+    button.BorderSizePixel = 0
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 5)
+    corner.Parent = button
+
+    return button
+end
+
+local MapTab = CreateButton(
+    TabFrame, "MapTab", "MAP",
+    UDim2.new(0, 100, 1, 0),
+    UDim2.new(0, 0, 0, 0)
+)
+
+local RemoteTab = CreateButton(
+    TabFrame, "RemoteTab", "REMOTES",
+    UDim2.new(0, 100, 1, 0),
+    UDim2.new(0, 108, 0, 0)
+)
+
+local AllTab = CreateButton(
+    TabFrame, "AllTab", "ALL OBJECTS",
+    UDim2.new(0, 110, 1, 0),
+    UDim2.new(0, 216, 0, 0)
+)
+
+local Refresh = CreateButton(
+    TabFrame, "Refresh", "REFRESH SCAN",
+    UDim2.new(0, 125, 1, 0),
+    UDim2.new(1, -125, 0, 0),
+    Color3.fromRGB(75, 55, 145)
+)
+
+--==================================================
+-- SEARCH
+--==================================================
+
+local Search = Instance.new("TextBox")
+Search.Parent = Main
+Search.Position = UDim2.new(0, 12, 0, 116)
+Search.Size = UDim2.new(1, -24, 0, 32)
+Search.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
+Search.TextColor3 = Color3.fromRGB(255, 255, 255)
+Search.PlaceholderText = "Cari nama objek, class, atau path..."
+Search.PlaceholderColor3 = Color3.fromRGB(130, 130, 140)
+Search.Font = Enum.Font.Gotham
+Search.TextSize = 11
+Search.ClearTextOnFocus = false
+Search.Text = ""
+Search.BorderSizePixel = 0
+
+local SearchCorner = Instance.new("UICorner")
+SearchCorner.CornerRadius = UDim.new(0, 6)
+SearchCorner.Parent = Search
+
+--==================================================
+-- RESULTS SCROLL
+--==================================================
+
+local Results = Instance.new("ScrollingFrame")
+Results.Name = "Results"
+Results.Parent = Main
+Results.Position = UDim2.new(0, 12, 0, 157)
+Results.Size = UDim2.new(1, -24, 1, -222)
+Results.BackgroundColor3 = Color3.fromRGB(23, 23, 30)
+Results.BorderSizePixel = 0
+Results.ScrollBarThickness = 5
+Results.ScrollBarImageColor3 = Color3.fromRGB(120, 95, 200)
+Results.CanvasSize = UDim2.new(0, 0, 0, 0)
+
+local ResultsCorner = Instance.new("UICorner")
+ResultsCorner.CornerRadius = UDim.new(0, 7)
+ResultsCorner.Parent = Results
+
+local Layout = Instance.new("UIListLayout")
+Layout.Parent = Results
+Layout.Padding = UDim.new(0, 4)
+Layout.SortOrder = Enum.SortOrder.LayoutOrder
+
+local Padding = Instance.new("UIPadding")
+Padding.Parent = Results
+Padding.PaddingTop = UDim.new(0, 6)
+Padding.PaddingBottom = UDim.new(0, 6)
+Padding.PaddingLeft = UDim.new(0, 6)
+Padding.PaddingRight = UDim.new(0, 6)
+
+Layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+    Results.CanvasSize = UDim2.new(
+        0, 0, 0, Layout.AbsoluteContentSize.Y + 15
+    )
+end)
+
+--==================================================
+-- COPY SYSTEM
+--==================================================
+
+local function CopyData(data)
+    if type(data) ~= "string" or data == "" then
+        Stats.Text = "Tidak ada data untuk disalin."
+        return false
+    end
+
+    if typeof(setclipboard) == "function" then
+        local success = pcall(function()
+            setclipboard(data)
+        end)
+
+        if success then
+            Stats.Text = "Berhasil menyalin data ke clipboard!"
+            return true
+        end
+    end
+
+    if typeof(toclipboard) == "function" then
+        local success = pcall(function()
+            toclipboard(data)
+        end)
+
+        if success then
+            Stats.Text = "Berhasil menyalin data ke clipboard!"
+            return true
+        end
+    end
+
+    Stats.Text = "Clipboard tidak didukung executor ini."
+    warn("Executor tidak menyediakan fungsi clipboard.")
+    return false
+end
+
+--==================================================
+-- SCAN DATA
+--==================================================
+
+local Data = {}
+local CurrentTab = "ALL"
+local IsScanning = false
+
+local function GetPath(obj)
+    local success, path = pcall(function()
+        return obj:GetFullName()
+    end)
+
+    if success then
+        return "game." .. path
+    end
+
+    return obj.Name
+end
+
+local function IsRemote(obj)
+    return obj:IsA("RemoteEvent")
+        or obj:IsA("RemoteFunction")
+        or obj.ClassName == "UnreliableRemoteEvent"
+end
+
+local function IsMapObject(obj)
+    return obj:IsA("Model")
+        or obj:IsA("Folder")
+        or obj:IsA("BasePart")
+        or obj:IsA("Terrain")
+end
+
+local function Scan()
+    if IsScanning then return end
+    IsScanning = true
+
+    Stats.Text = "Status: Sedang memindai..."
+    table.clear(Data)
+
+    task.spawn(function()
+        local success, descendants = pcall(function()
+            return game:GetDescendants()
+        end)
+
+        if not success then
+            Stats.Text = "Gagal membaca objek game."
+            IsScanning = false
+            return
+        end
+
+        for index, obj in ipairs(descendants) do
+            if IsRemote(obj) then
+                table.insert(Data, {
+                    Object = obj,
+                    Name = obj.Name,
+                    Class = obj.ClassName,
+                    Path = GetPath(obj),
+                    Type = "REMOTE"
+                })
+
+            elseif IsMapObject(obj) then
+                table.insert(Data, {
+                    Object = obj,
+                    Name = obj.Name,
+                    Class = obj.ClassName,
+                    Path = GetPath(obj),
+                    Type = "MAP"
+                })
+            end
+
+            if index % 500 == 0 then
+                task.wait()
+            end
+        end
+
+        IsScanning = false
+
+        local mapCount = 0
+        local remoteCount = 0
+
+        for _, item in ipairs(Data) do
+            if item.Type == "MAP" then
+                mapCount += 1
+            elseif item.Type == "REMOTE" then
+                remoteCount += 1
+            end
+        end
+
+        Stats.Text = "Scan selesai | Map: "
+            .. mapCount .. " | Remotes: " .. remoteCount
+
+        -- Render dipanggil setelah scan selesai
+        task.defer(function()
+            if ScreenGui.Parent then
+                -- fungsi Render didefinisikan di bawah
+                Render()
+            end
+        end)
+    end)
+end
+
+--==================================================
+-- CLEAR RESULTS
+--==================================================
+
+local function Clear()
+    for _, child in ipairs(Results:GetChildren()) do
+        if child:IsA("TextButton") then
+            child:Destroy()
+        end
+    end
+end
+
+--==================================================
+-- FILTER & RENDER
+--==================================================
+
+function Render()
+    Clear()
+
+    local keyword = string.lower(Search.Text or "")
+    local shown = 0
+    local total = 0
+
+    for _, item in ipairs(Data) do
+        local matchesTab =
+            CurrentTab == "ALL"
+            or item.Type == CurrentTab
+
+        local searchText = string.lower(
+            item.Name .. " " .. item.Class .. " " .. item.Path
+        )
+
+        local matchesSearch =
+            keyword == ""
+            or string.find(searchText, keyword, 1, true) ~= nil
+
+        if matchesTab and matchesSearch then
+            total += 1
+
+            if shown < MAX_DISPLAY then
+                shown += 1
+
+                local row = Instance.new("TextButton")
+                row.Name = "Object_" .. shown
+                row.Parent = Results
+                row.Size = UDim2.new(1, -4, 0, 38)
+                row.BackgroundColor3 =
+                    item.Type == "REMOTE"
+                    and Color3.fromRGB(55, 35, 45)
+                    or Color3.fromRGB(35, 35, 48)
+
+                row.Text = ""
+                row.BorderSizePixel = 0
+                row.AutoButtonColor = true
+
+                local corner = Instance.new("UICorner")
+                corner.CornerRadius = UDim.new(0, 5)
+                corner.Parent = row
+
+                local nameLabel = Instance.new("TextLabel")
+                nameLabel.Parent = row
+                nameLabel.Position = UDim2.new(0, 9, 0, 2)
+                nameLabel.Size = UDim2.new(1, -18, 0, 16)
+                nameLabel.BackgroundTransparency = 1
+                nameLabel.Text = "[" .. item.Class .. "] " .. item.Name
+                nameLabel.TextColor3 =
+                    item.Type == "REMOTE"
+                    and Color3.fromRGB(255, 155, 155)
+                    or Color3.fromRGB(205, 195, 255)
+
+                nameLabel.Font = Enum.Font.GothamBold
+                nameLabel.TextSize = 10
+                nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+                nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
+
+                local pathLabel = Instance.new("TextLabel")
+                pathLabel.Parent = row
+                pathLabel.Position = UDim2.new(0, 9, 0, 19)
+                pathLabel.Size = UDim2.new(1, -18, 0, 15)
+                pathLabel.BackgroundTransparency = 1
+                pathLabel.Text = item.Path
+                pathLabel.TextColor3 = Color3.fromRGB(145, 145, 155)
+                pathLabel.Font = Enum.Font.Gotham
+                pathLabel.TextSize = 9
+                pathLabel.TextXAlignment = Enum.TextXAlignment.Left
+                pathLabel.TextTruncate = Enum.TextTruncate.AtEnd
+
+                row.MouseButton1Click:Connect(function()
+                    CopyData(item.Path)
+                end)
+            end
+        end
+    end
+
+    if total == 0 then
+        Stats.Text = "Tidak ada hasil yang cocok."
+    else
+        Stats.Text = "Menampilkan " .. shown .. " dari " .. total
+            .. " hasil | Klik objek untuk menyalin path"
+    end
+end
+
+--==================================================
+-- TAB EVENTS
+--==================================================
+
+MapTab.MouseButton1Click:Connect(function()
+    CurrentTab = "MAP"
+    Render()
+end)
+
+RemoteTab.MouseButton1Click:Connect(function()
+    CurrentTab = "REMOTE"
+    Render()
+end)
+
+AllTab.MouseButton1Click:Connect(function()
+    CurrentTab = "ALL"
+    Render()
+end)
+
+Refresh.MouseButton1Click:Connect(function()
+    Scan()
+end)
+
+Search:GetPropertyChangedSignal("Text"):Connect(function()
+    Render()
+end)
+
+--==================================================
+-- COPY MAP / REMOTES / ALL
+--==================================================
+
+local function BuildText(filter)
+    local output = {}
+
+    table.insert(output, "================================")
+    table.insert(output, "WARNETOPIA SCANNER DATA")
+    table.insert(output, "Game: " .. game.Name)
+    table.insert(output, "PlaceId: " .. tostring(game.PlaceId))
+    table.insert(output, "JobId: " .. tostring(game.JobId))
+    table.insert(output, "Tanggal: " .. os.date("%Y-%m-%d %H:%M:%S"))
+    table.insert(output, "================================")
+    table.insert(output, "")
+
+    local count = 0
+
+    for _, item in ipairs(Data) do
+        if filter == "ALL" or item.Type == filter then
+            count += 1
+
+            table.insert(output, "[" .. item.Class .. "] " .. item.Name)
+            table.insert(output, "Path: " .. item.Path)
+            table.insert(output, "")
+        end
+    end
+
+    table.insert(output, "================================")
+    table.insert(output, "Total data: " .. count)
+    table.insert(output, "================================")
+
+    return table.concat(output, "\n")
+end
+
+--==================================================
+-- FOOTER COPY BUTTONS
+--==================================================
+
+local Footer = Instance.new("Frame")
+Footer.Parent = Main
+Footer.Position = UDim2.new(0, 12, 1, -54)
+Footer.Size = UDim2.new(1, -24, 0, 42)
+Footer.BackgroundTransparency = 1
+
+local CopyMap = CreateButton(
+    Footer, "CopyMap", "COPY MAP",
+    UDim2.new(0, 105, 1, 0),
+    UDim2.new(0, 0, 0, 0),
+    Color3.fromRGB(55, 85, 125)
+)
+
+local CopyRemotes = CreateButton(
+    Footer, "CopyRemotes", "COPY REMOTES",
+    UDim2.new(0, 115, 1, 0),
+    UDim2.new(0, 112, 0, 0),
+    Color3.fromRGB(125, 55, 65)
+)
+
+local CopyAll = CreateButton(
+    Footer, "CopyAll", "COPY ALL",
+    UDim2.new(0, 100, 1, 0),
+    UDim2.new(0, 234, 0, 0),
+    Color3.fromRGB(85, 65, 145)
+)
+
+local CopyTXT = CreateButton(
+    Footer, "CopyTXT", "COPY AS TXT",
+    UDim2.new(0, 115, 1, 0),
+    UDim2.new(1, -115, 0, 0),
+    Color3.fromRGB(45, 110, 85)
+)
+
+CopyMap.MouseButton1Click:Connect(function()
+    CopyData(BuildText("MAP"))
+end)
+
+CopyRemotes.MouseButton1Click:Connect(function()
+    CopyData(BuildText("REMOTE"))
+end)
+
+CopyAll.MouseButton1Click:Connect(function()
+    CopyData(BuildText("ALL"))
+end)
+
+CopyTXT.MouseButton1Click:Connect(function()
+    -- Menyalin teks berformat TXT ke clipboard.
+    -- Tempelkan ke Notepad lalu simpan sebagai .txt.
+    CopyData(BuildText("ALL"))
+end)
+
+--==================================================
+-- START
+--==================================================
+
+Scan()
