@@ -1,0 +1,571 @@
+
+--========================================================
+-- WARNETOPIA V9 | UGC AUTOMATION HUB
+-- Delta / Roblox LocalScript
+--========================================================
+
+if _G.WARNETOPIA_V9 then
+    pcall(function()
+        _G.WARNETOPIA_V9:Destroy()
+    end)
+end
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local Player = Players.LocalPlayer
+local PlayerGui = Player:WaitForChild("PlayerGui")
+
+local Running = false
+local AutoWork = false
+local AutoReroll = false
+local ScanResults = {}
+
+local Config = {
+    WorkDelay = 3,
+    RerollDelay = 2,
+    MaxAttempts = 100,
+    Attempts = 0,
+    Target = "",
+    WorkCategory = "All"
+}
+
+-- GUI
+local GUI = Instance.new("ScreenGui")
+GUI.Name = "WARNETOPIA_V9"
+GUI.ResetOnSpawn = false
+GUI.Parent = PlayerGui
+
+_G.WARNETOPIA_V9 = GUI
+
+local Main = Instance.new("Frame")
+Main.Size = UDim2.fromOffset(530, 390)
+Main.Position = UDim2.new(0.5,-265,0.5,-195)
+Main.BackgroundColor3 = Color3.fromRGB(19,19,22)
+Main.BorderSizePixel = 0
+Main.Parent = GUI
+
+Instance.new("UICorner",Main).CornerRadius = UDim.new(0,12)
+
+local Stroke = Instance.new("UIStroke",Main)
+Stroke.Color = Color3.fromRGB(190,35,35)
+Stroke.Thickness = 1.5
+
+local Header = Instance.new("Frame")
+Header.Size = UDim2.new(1,0,0,48)
+Header.BackgroundColor3 = Color3.fromRGB(30,20,22)
+Header.BorderSizePixel = 0
+Header.Parent = Main
+
+Instance.new("UICorner",Header).CornerRadius = UDim.new(0,12)
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1,-100,1,0)
+Title.Position = UDim2.fromOffset(15,0)
+Title.BackgroundTransparency = 1
+Title.Text = "WARNETOPIA V9"
+Title.TextColor3 = Color3.new(1,1,1)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 18
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = Header
+
+local Close = Instance.new("TextButton")
+Close.Size = UDim2.fromOffset(35,30)
+Close.Position = UDim2.new(1,-43,0,9)
+Close.Text = "X"
+Close.BackgroundColor3 = Color3.fromRGB(150,35,35)
+Close.TextColor3 = Color3.new(1,1,1)
+Close.Font = Enum.Font.GothamBold
+Close.Parent = Header
+
+Instance.new("UICorner",Close).CornerRadius = UDim.new(0,7)
+
+Close.MouseButton1Click:Connect(function()
+    GUI:Destroy()
+    _G.WARNETOPIA_V9 = nil
+end)
+
+-- DRAG
+do
+    local dragging = false
+    local dragStart, startPosition
+
+    Header.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPosition = Main.Position
+        end
+    end)
+
+    UIS.InputChanged:Connect(function(input)
+        if dragging and (
+            input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch
+        ) then
+            local delta = input.Position - dragStart
+            Main.Position = UDim2.new(
+                startPosition.X.Scale,
+                startPosition.X.Offset + delta.X,
+                startPosition.Y.Scale,
+                startPosition.Y.Offset + delta.Y
+            )
+        end
+    end)
+
+    UIS.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+end
+
+local Sidebar = Instance.new("Frame")
+Sidebar.Position = UDim2.fromOffset(10,58)
+Sidebar.Size = UDim2.fromOffset(125,320)
+Sidebar.BackgroundColor3 = Color3.fromRGB(27,27,31)
+Sidebar.Parent = Main
+
+Instance.new("UICorner",Sidebar).CornerRadius = UDim.new(0,8)
+
+local Content = Instance.new("Frame")
+Content.Position = UDim2.fromOffset(145,58)
+Content.Size = UDim2.new(1,-155,1,-68)
+Content.BackgroundColor3 = Color3.fromRGB(25,25,29)
+Content.Parent = Main
+
+Instance.new("UICorner",Content).CornerRadius = UDim.new(0,8)
+
+local function Label(parent,text,y)
+    local L = Instance.new("TextLabel")
+    L.Position = UDim2.fromOffset(10,y)
+    L.Size = UDim2.new(1,-20,0,25)
+    L.BackgroundTransparency = 1
+    L.Text = text
+    L.TextColor3 = Color3.fromRGB(240,240,240)
+    L.Font = Enum.Font.GothamBold
+    L.TextSize = 13
+    L.TextXAlignment = Enum.TextXAlignment.Left
+    L.Parent = parent
+    return L
+end
+
+local function Button(parent,text,y,callback)
+    local B = Instance.new("TextButton")
+    B.Position = UDim2.fromOffset(10,y)
+    B.Size = UDim2.new(1,-20,0,32)
+    B.BackgroundColor3 = Color3.fromRGB(48,48,54)
+    B.TextColor3 = Color3.new(1,1,1)
+    B.Text = text
+    B.Font = Enum.Font.GothamBold
+    B.TextSize = 11
+    B.Parent = parent
+
+    Instance.new("UICorner",B).CornerRadius = UDim.new(0,6)
+
+    B.MouseButton1Click:Connect(callback)
+    return B
+end
+
+local function Input(parent,placeholder,y,default)
+    local I = Instance.new("TextBox")
+    I.Position = UDim2.fromOffset(10,y)
+    I.Size = UDim2.new(1,-20,0,32)
+    I.BackgroundColor3 = Color3.fromRGB(42,42,47)
+    I.TextColor3 = Color3.new(1,1,1)
+    I.PlaceholderColor3 = Color3.fromRGB(160,160,160)
+    I.PlaceholderText = placeholder
+    I.Text = tostring(default or "")
+    I.ClearTextOnFocus = false
+    I.Font = Enum.Font.Gotham
+    I.TextSize = 11
+    I.Parent = parent
+
+    Instance.new("UICorner",I).CornerRadius = UDim.new(0,6)
+    return I
+end
+
+local Status = Label(Content,"STATUS: READY",5)
+
+local Pages = {}
+
+local function CreatePage(name)
+    local Page = Instance.new("ScrollingFrame")
+    Page.Name = name
+    Page.Size = UDim2.new(1,0,1,0)
+    Page.BackgroundTransparency = 1
+    Page.BorderSizePixel = 0
+    Page.ScrollBarThickness = 3
+    Page.CanvasSize = UDim2.new(0,0,0,700)
+    Page.Visible = false
+    Page.Parent = Content
+
+    Pages[name] = Page
+    return Page
+end
+
+local function ShowPage(name)
+    for pageName,page in pairs(Pages) do
+        page.Visible = pageName == name
+    end
+    Status.Text = "STATUS: "..string.upper(name)
+end
+
+local function Tab(name,y)
+    Button(Sidebar,name,y,function()
+        ShowPage(name)
+    end)
+end
+
+Tab("HOME",5)
+Tab("AUTO WORK",43)
+Tab("CUSTOM REROLL",81)
+Tab("SCANNER",119)
+Tab("SETTINGS",157)
+
+--========================================================
+-- HOME
+--========================================================
+
+local Home = CreatePage("HOME")
+
+Label(Home,"WELCOME TO WARNETOPIA V9",10)
+Label(Home,"UGC AUTOMATION HUB",45)
+Label(Home,"Player: "..Player.Name,85)
+Label(Home,"PlaceId: "..game.PlaceId,115)
+
+local BalanceLabel = Label(Home,"Balance: Not detected",150)
+
+local function FindMoney()
+    local leaderstats = Player:FindFirstChild("leaderstats")
+
+    if not leaderstats then
+        return nil
+    end
+
+    for _,v in ipairs(leaderstats:GetChildren()) do
+        if v:IsA("IntValue") or v:IsA("NumberValue") then
+            local n = string.lower(v.Name)
+            if string.find(n,"money")
+            or string.find(n,"cash")
+            or string.find(n,"coin") then
+                return v
+            end
+        end
+    end
+end
+
+task.spawn(function()
+    while GUI.Parent do
+        local money = FindMoney()
+        BalanceLabel.Text = money
+            and ("Balance: "..tostring(money.Value))
+            or "Balance: Not detected"
+        task.wait(1)
+    end
+end)
+
+Button(Home,"REFRESH STATUS",195,function()
+    Status.Text = "STATUS: READY"
+end)
+
+--========================================================
+-- AUTO WORK
+--========================================================
+
+local Work = CreatePage("AUTO WORK")
+
+Label(Work,"AUTO WORK ALL",10)
+Label(Work,"Supported categories",45)
+
+local Categories = {
+    "All",
+    "Job",
+    "Chef",
+    "Gym",
+    "Fishing"
+}
+
+local CategoryButton = Button(Work,"CATEGORY: ALL",80,function()
+    local current = 1
+    for i,v in ipairs(Categories) do
+        if v == Config.WorkCategory then
+            current = i
+        end
+    end
+
+    current = current % #Categories + 1
+    Config.WorkCategory = Categories[current]
+    CategoryButton.Text = "CATEGORY: "..string.upper(Config.WorkCategory)
+end)
+
+local WorkDelayInput = Input(
+    Work,"Work delay (seconds)",125,Config.WorkDelay
+)
+
+local WorkStatus = Label(Work,"AUTO WORK: OFF",170)
+
+Button(Work,"START WORK MONITOR",205,function()
+    local delay = tonumber(WorkDelayInput.Text)
+    if delay and delay >= 1 and delay <= 60 then
+        Config.WorkDelay = delay
+    end
+
+    AutoWork = true
+    WorkStatus.Text = "AUTO WORK: MONITORING"
+    Status.Text = "STATUS: WORK MONITORING"
+end)
+
+Button(Work,"STOP WORK",245,function()
+    AutoWork = false
+    WorkStatus.Text = "AUTO WORK: OFF"
+    Status.Text = "STATUS: READY"
+end)
+
+Label(Work,"Work monitoring does not submit rewards.",290)
+Label(Work,"Server-authorized job integration required.",320)
+
+--========================================================
+-- CUSTOM REROLL
+--========================================================
+
+local Reroll = CreatePage("CUSTOM REROLL")
+
+Label(Reroll,"CUSTOM REROLL CONFIGURATION",10)
+
+local TargetInput = Input(
+    Reroll,"Enter desired item / rarity",45,""
+)
+
+local MaxInput = Input(
+    Reroll,"Maximum attempts",90,100
+)
+
+local DelayInput = Input(
+    Reroll,"Delay seconds",135,2
+)
+
+local RerollStatus = Label(
+    Reroll,"REROLL: CONFIGURATION ONLY",180
+)
+
+Button(Reroll,"SAVE CONFIGURATION",215,function()
+    Config.Target = TargetInput.Text
+    Config.MaxAttempts = math.clamp(
+        tonumber(MaxInput.Text) or 100,1,10000
+    )
+    Config.RerollDelay = math.clamp(
+        tonumber(DelayInput.Text) or 2,1,60
+    )
+
+    RerollStatus.Text = "CONFIGURATION SAVED"
+end)
+
+Button(Reroll,"START REROLL MONITOR",255,function()
+    if Config.Target == "" then
+        RerollStatus.Text = "ENTER TARGET FIRST"
+        return
+    end
+
+    AutoReroll = true
+    Config.Attempts = 0
+    RerollStatus.Text = "MONITORING: "..Config.Target
+end)
+
+Button(Reroll,"STOP REROLL",295,function()
+    AutoReroll = false
+    RerollStatus.Text = "REROLL STOPPED"
+end)
+
+Label(Reroll,"Actual reroll requires game-supported",340)
+Label(Reroll,"server integration and validation.",365)
+
+--========================================================
+-- REMOTE SCANNER
+--========================================================
+
+local Scanner = CreatePage("SCANNER")
+
+Label(Scanner,"REMOTE INSPECTOR",10)
+
+local SearchInput = Input(
+    Scanner,"Search remote name...",45,""
+)
+
+local ScanStatus = Label(Scanner,"FOUND: 0",85)
+
+local function Scan()
+    table.clear(ScanResults)
+
+    for _,obj in ipairs(game:GetDescendants()) do
+        if obj:IsA("RemoteEvent")
+        or obj:IsA("RemoteFunction")
+        or obj:IsA("UnreliableRemoteEvent") then
+            table.insert(ScanResults,obj)
+        end
+    end
+
+    table.sort(ScanResults,function(a,b)
+        return a:GetFullName() < b:GetFullName()
+    end)
+
+    ScanStatus.Text = "FOUND: "..#ScanResults
+end
+
+Button(Scanner,"SCAN ALL REMOTES",120,Scan)
+
+Button(Scanner,"COPY SCAN DATA",160,function()
+    local lines = {
+        "WARNETOPIA V9 SCANNER",
+        "Game: "..game.Name,
+        "PlaceId: "..game.PlaceId,
+        "JobId: "..game.JobId,
+        "Date: "..os.date("%Y-%m-%d %H:%M:%S"),
+        ""
+    }
+
+    for _,obj in ipairs(ScanResults) do
+        if obj.Parent then
+            table.insert(lines,
+                "["..obj.ClassName.."] "..obj.Name
+            )
+            table.insert(lines,obj:GetFullName())
+            table.insert(lines,"")
+        end
+    end
+
+    local data = table.concat(lines,"\n")
+
+    if typeof(setclipboard) == "function" then
+        local ok = pcall(setclipboard,data)
+        Status.Text = ok and "STATUS: COPIED" or "STATUS: COPY FAILED"
+    else
+        print(data)
+        Status.Text = "STATUS: PRINTED"
+    end
+end)
+
+local ResultList = Instance.new("TextLabel")
+ResultList.Position = UDim2.fromOffset(10,205)
+ResultList.Size = UDim2.new(1,-20,0,400)
+ResultList.BackgroundColor3 = Color3.fromRGB(35,35,40)
+ResultList.TextColor3 = Color3.new(1,1,1)
+ResultList.TextSize = 10
+ResultList.Font = Enum.Font.Code
+ResultList.TextXAlignment = Enum.TextXAlignment.Left
+ResultList.TextYAlignment = Enum.TextYAlignment.Top
+ResultList.TextWrapped = true
+ResultList.Parent = Scanner
+
+Button(Scanner,"FILTER RESULTS",165,function()
+    local q = string.lower(SearchInput.Text)
+    local lines = {}
+
+    for _,obj in ipairs(ScanResults) do
+        if obj.Parent then
+            local path = obj:GetFullName()
+
+            if q == ""
+            or string.find(string.lower(path),q,1,true) then
+                table.insert(lines,
+                    "["..obj.ClassName.."] "..path
+                )
+            end
+        end
+    end
+
+    ResultList.Text = table.concat(lines,"\n")
+end)
+
+--========================================================
+-- SETTINGS
+--========================================================
+
+local Settings = CreatePage("SETTINGS")
+
+Label(Settings,"WARNETOPIA SETTINGS",10)
+
+Button(Settings,"RESET CONFIGURATION",50,function()
+    Config.WorkDelay = 3
+    Config.RerollDelay = 2
+    Config.MaxAttempts = 100
+    Config.Target = ""
+    Config.WorkCategory = "All"
+
+    WorkDelayInput.Text = "3"
+    MaxInput.Text = "100"
+    DelayInput.Text = "2"
+    TargetInput.Text = ""
+
+    Status.Text = "STATUS: CONFIG RESET"
+end)
+
+Button(Settings,"STOP ALL MONITORS",95,function()
+    AutoWork = false
+    AutoReroll = false
+
+    WorkStatus.Text = "AUTO WORK: OFF"
+    RerollStatus.Text = "REROLL STOPPED"
+
+    Status.Text = "STATUS: ALL STOPPED"
+end)
+
+Button(Settings,"DESTROY GUI",140,function()
+    AutoWork = false
+    AutoReroll = false
+    GUI:Destroy()
+    _G.WARNETOPIA_V9 = nil
+end)
+
+--========================================================
+-- SEARCH FILTER
+--========================================================
+
+SearchInput.FocusLost:Connect(function()
+    local q = string.lower(SearchInput.Text)
+    local lines = {}
+
+    for _,obj in ipairs(ScanResults) do
+        if obj.Parent then
+            local path = obj:GetFullName()
+
+            if q == ""
+            or string.find(string.lower(path),q,1,true) then
+                table.insert(lines,
+                    "["..obj.ClassName.."] "..path
+                )
+            end
+        end
+    end
+
+    ResultList.Text = table.concat(lines,"\n")
+end)
+
+--========================================================
+-- KEYBIND
+--========================================================
+
+UIS.InputBegan:Connect(function(input,processed)
+    if processed then return end
+
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        Main.Visible = not Main.Visible
+    end
+end)
+
+--========================================================
+-- INITIALIZE
+--========================================================
+
+ShowPage("HOME")
+Scan()
+
+print("================================")
+print("WARNETOPIA V9 LOADED")
+print("UGC AUTOMATION HUB")
+print("================================")
