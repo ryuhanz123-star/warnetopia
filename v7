@@ -1,0 +1,342 @@
+
+--================================================
+-- WARNETOPIA HUB V3 | DELTA
+-- SCHOOL RP | BLACK RED EDITION
+--================================================
+
+repeat task.wait() until game:IsLoaded()
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local RS = game:GetService("ReplicatedStorage")
+
+local Player = Players.LocalPlayer
+local PG = Player:WaitForChild("PlayerGui")
+
+local Old = PG:FindFirstChild("WARNETOPIA_V3")
+if Old then Old:Destroy() end
+
+local Settings = {
+    Fly = false,
+    Speed = false,
+    Invisible = false,
+    AutoFishing = false,
+    AutoSell = false,
+    AutoJob = false,
+    FlySpeed = 60,
+    WalkSpeed = 32
+}
+
+local Character, Humanoid, Root
+local FlyConnection, BV, BG
+
+local function UpdateCharacter()
+    Character = Player.Character or Player.CharacterAdded:Wait()
+    Humanoid = Character:WaitForChild("Humanoid")
+    Root = Character:WaitForChild("HumanoidRootPart")
+end
+
+UpdateCharacter()
+
+-- GUI
+local GUI = Instance.new("ScreenGui")
+GUI.Name = "WARNETOPIA_V3"
+GUI.ResetOnSpawn = false
+GUI.Parent = PG
+
+local Main = Instance.new("Frame")
+Main.Size = UDim2.fromOffset(320,450)
+Main.Position = UDim2.new(.5,-160,.5,-225)
+Main.BackgroundColor3 = Color3.fromRGB(17,17,20)
+Main.BorderSizePixel = 0
+Main.Active = true
+Main.Draggable = true
+Main.Parent = GUI
+
+Instance.new("UICorner",Main).CornerRadius = UDim.new(0,12)
+
+local Stroke = Instance.new("UIStroke",Main)
+Stroke.Color = Color3.fromRGB(180,30,35)
+Stroke.Thickness = 1.5
+
+local Header = Instance.new("TextLabel")
+Header.Size = UDim2.new(1,0,0,45)
+Header.BackgroundColor3 = Color3.fromRGB(130,20,25)
+Header.Text = "WARNETOPIA HUB V3"
+Header.TextColor3 = Color3.new(1,1,1)
+Header.Font = Enum.Font.GothamBold
+Header.TextSize = 16
+Header.Parent = Main
+
+local Status = Instance.new("TextLabel")
+Status.Position = UDim2.fromOffset(12,48)
+Status.Size = UDim2.new(1,-24,0,25)
+Status.BackgroundTransparency = 1
+Status.Text = "STATUS: READY"
+Status.TextColor3 = Color3.fromRGB(120,220,120)
+Status.Font = Enum.Font.Gotham
+Status.TextSize = 11
+Status.Parent = Main
+
+local Scroll = Instance.new("ScrollingFrame")
+Scroll.Position = UDim2.fromOffset(12,80)
+Scroll.Size = UDim2.new(1,-24,1,-95)
+Scroll.BackgroundTransparency = 1
+Scroll.BorderSizePixel = 0
+Scroll.ScrollBarThickness = 3
+Scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+Scroll.CanvasSize = UDim2.new()
+Scroll.Parent = Main
+
+local Layout = Instance.new("UIListLayout")
+Layout.Padding = UDim.new(0,6)
+Layout.Parent = Scroll
+
+local function Notify(msg)
+    Status.Text = "STATUS: "..msg
+    print("[WARNETOPIA] "..msg)
+end
+
+local function Section(name)
+    local L = Instance.new("TextLabel")
+    L.Size = UDim2.new(1,0,0,24)
+    L.BackgroundTransparency = 1
+    L.Text = "  "..name
+    L.TextColor3 = Color3.fromRGB(230,90,90)
+    L.Font = Enum.Font.GothamBold
+    L.TextSize = 12
+    L.TextXAlignment = Enum.TextXAlignment.Left
+    L.Parent = Scroll
+end
+
+local function Button(name,callback)
+    local B = Instance.new("TextButton")
+    B.Size = UDim2.new(1,0,0,36)
+    B.BackgroundColor3 = Color3.fromRGB(38,38,43)
+    B.TextColor3 = Color3.new(1,1,1)
+    B.Text = name
+    B.Font = Enum.Font.GothamSemibold
+    B.TextSize = 12
+    B.Parent = Scroll
+    Instance.new("UICorner",B).CornerRadius = UDim.new(0,7)
+
+    B.MouseButton1Click:Connect(function()
+        callback(B)
+    end)
+
+    return B
+end
+
+local function Toggle(name,callback)
+    local enabled = false
+
+    local B = Button(name.." : OFF",function()
+        enabled = not enabled
+        B.Text = name..(enabled and " : ON" or " : OFF")
+        B.BackgroundColor3 = enabled
+            and Color3.fromRGB(130,25,30)
+            or Color3.fromRGB(38,38,43)
+
+        callback(enabled)
+    end)
+
+    return B
+end
+
+-- REMOTE SCANNER
+Section("REMOTE INSPECTOR")
+
+Button("SCAN REMOTES",function()
+    local count = 0
+
+    for _,v in ipairs(RS:GetDescendants()) do
+        if v:IsA("RemoteEvent")
+        or v:IsA("RemoteFunction")
+        or v:IsA("UnreliableRemoteEvent") then
+
+            count += 1
+            print(v.ClassName,v:GetFullName())
+        end
+    end
+
+    Notify("SCAN COMPLETE: "..count.." REMOTES")
+end)
+
+-- PLAYER
+Section("PLAYER SETTINGS")
+
+Toggle("SPEED",function(v)
+    Settings.Speed = v
+    if Humanoid then
+        Humanoid.WalkSpeed = v and Settings.WalkSpeed or 16
+    end
+    Notify("Speed "..(v and "ON" or "OFF"))
+end)
+
+Button("CHANGE SPEED",function()
+    Settings.WalkSpeed += 8
+    if Settings.WalkSpeed > 80 then
+        Settings.WalkSpeed = 24
+    end
+
+    if Settings.Speed and Humanoid then
+        Humanoid.WalkSpeed = Settings.WalkSpeed
+    end
+
+    Notify("Speed: "..Settings.WalkSpeed)
+end)
+
+-- FLY
+Section("FLY SYSTEM")
+
+local function StopFly()
+    if FlyConnection then
+        FlyConnection:Disconnect()
+        FlyConnection = nil
+    end
+    if BV then BV:Destroy() BV=nil end
+    if BG then BG:Destroy() BG=nil end
+end
+
+Toggle("FLY",function(v)
+    Settings.Fly = v
+
+    StopFly()
+
+    if not v or not Root then
+        Notify("Fly OFF")
+        return
+    end
+
+    BV = Instance.new("BodyVelocity")
+    BV.MaxForce = Vector3.new(1e6,1e6,1e6)
+    BV.Parent = Root
+
+    BG = Instance.new("BodyGyro")
+    BG.MaxTorque = Vector3.new(1e6,1e6,1e6)
+    BG.P = 10000
+    BG.Parent = Root
+
+    FlyConnection = RunService.RenderStepped:Connect(function()
+        if not Root or not Humanoid then return end
+
+        local cam = workspace.CurrentCamera
+        local dir = Humanoid.MoveDirection
+
+        if UIS:IsKeyDown(Enum.KeyCode.Space) then
+            dir += Vector3.yAxis
+        end
+
+        if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then
+            dir -= Vector3.yAxis
+        end
+
+        BV.Velocity = dir.Magnitude > 0
+            and dir.Unit * Settings.FlySpeed
+            or Vector3.zero
+
+        BG.CFrame = cam.CFrame
+    end)
+
+    Notify("Fly ON")
+end)
+
+-- INVISIBLE LOCAL
+Section("VISUAL SETTINGS")
+
+Toggle("INVISIBLE LOCAL",function(v)
+    Settings.Invisible = v
+
+    if Character then
+        for _,obj in ipairs(Character:GetDescendants()) do
+            if obj:IsA("BasePart") then
+                obj.LocalTransparencyModifier = v and 1 or 0
+            end
+        end
+    end
+
+    Notify("Invisible "..(v and "ON" or "OFF"))
+end)
+
+-- AUTOMATION PLACEHOLDERS
+Section("AUTOMATION")
+
+Toggle("AUTO FISHING",function(v)
+    Settings.AutoFishing = v
+    Notify(v and "Fishing enabled - server handler required"
+        or "Fishing disabled")
+end)
+
+Toggle("AUTO SELL",function(v)
+    Settings.AutoSell = v
+    Notify(v and "Auto Sell enabled - server handler required"
+        or "Auto Sell disabled")
+end)
+
+Toggle("AUTO JOB",function(v)
+    Settings.AutoJob = v
+    Notify(v and "Auto Job enabled - server handler required"
+        or "Auto Job disabled")
+end)
+
+-- ADMIN
+Section("ADMIN SYSTEM")
+
+Button("ADMIN PANEL",function()
+    Notify("Admin permission must be verified by server")
+end)
+
+-- OPEN CLOSE
+local Open = Instance.new("TextButton")
+Open.Size = UDim2.fromOffset(100,38)
+Open.Position = UDim2.new(0,15,.5,0)
+Open.Text = "OPEN HUB"
+Open.TextColor3 = Color3.new(1,1,1)
+Open.BackgroundColor3 = Color3.fromRGB(140,20,25)
+Open.Font = Enum.Font.GothamBold
+Open.TextSize = 12
+Open.Visible = false
+Open.Parent = GUI
+
+Instance.new("UICorner",Open).CornerRadius = UDim.new(0,8)
+
+local Close = Instance.new("TextButton")
+Close.Size = UDim2.fromOffset(35,30)
+Close.Position = UDim2.new(1,-42,0,7)
+Close.Text = "X"
+Close.TextColor3 = Color3.new(1,1,1)
+Close.BackgroundColor3 = Color3.fromRGB(180,35,35)
+Close.Font = Enum.Font.GothamBold
+Close.Parent = Main
+
+Close.MouseButton1Click:Connect(function()
+    Main.Visible = false
+    Open.Visible = true
+end)
+
+Open.MouseButton1Click:Connect(function()
+    Main.Visible = true
+    Open.Visible = false
+end)
+
+UIS.InputBegan:Connect(function(input,processed)
+    if not processed and input.KeyCode == Enum.KeyCode.RightShift then
+        Main.Visible = not Main.Visible
+        Open.Visible = not Main.Visible
+    end
+end)
+
+-- RESPAWN
+Player.CharacterAdded:Connect(function()
+    StopFly()
+    task.wait(1)
+    UpdateCharacter()
+
+    if Settings.Speed then
+        Humanoid.WalkSpeed = Settings.WalkSpeed
+    end
+end)
+
+Notify("WARNETOPIA HUB V3 LOADED")
+print("WARNETOPIA HUB V3 READY")
