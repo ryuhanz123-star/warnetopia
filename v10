@@ -1,0 +1,521 @@
+
+--========================================================
+-- WARNETOPIA V10 ULTIMATE
+-- Unified Hub | Roblox Luau
+--========================================================
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+
+local Player = Players.LocalPlayer
+local PlayerGui = Player:WaitForChild("PlayerGui")
+
+if _G.WARNETOPIA_V10 then
+    pcall(function()
+        _G.WARNETOPIA_V10:Destroy()
+    end)
+end
+
+local GUI = Instance.new("ScreenGui")
+GUI.Name = "WARNETOPIA_V10"
+GUI.ResetOnSpawn = false
+GUI.Parent = PlayerGui
+_G.WARNETOPIA_V10 = GUI
+
+local Config = {
+    Fly = false,
+    Speed = false,
+    Invisible = false,
+    AutoWork = false,
+    AutoFishing = false,
+    AutoReroll = false,
+    WorkDelay = 3,
+    FishingDelay = 2,
+    RerollDelay = 2,
+    RerollTarget = "",
+    MaxAttempts = 100,
+}
+
+local Theme = {
+    Background = Color3.fromRGB(18,18,21),
+    Panel = Color3.fromRGB(29,29,34),
+    Red = Color3.fromRGB(190,35,40),
+    White = Color3.fromRGB(245,245,245),
+    Gray = Color3.fromRGB(160,160,160),
+}
+
+local Main = Instance.new("Frame")
+Main.Size = UDim2.fromOffset(560,410)
+Main.Position = UDim2.new(.5,-280,.5,-205)
+Main.BackgroundColor3 = Theme.Background
+Main.BorderSizePixel = 0
+Main.Parent = GUI
+
+Instance.new("UICorner",Main).CornerRadius = UDim.new(0,12)
+
+local Border = Instance.new("UIStroke",Main)
+Border.Color = Theme.Red
+Border.Thickness = 1.5
+
+local Header = Instance.new("Frame")
+Header.Size = UDim2.new(1,0,0,48)
+Header.BackgroundColor3 = Theme.Panel
+Header.BorderSizePixel = 0
+Header.Parent = Main
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1,-100,1,0)
+Title.Position = UDim2.fromOffset(14,0)
+Title.BackgroundTransparency = 1
+Title.Text = "WARNETOPIA V10"
+Title.TextColor3 = Theme.White
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 19
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = Header
+
+local Close = Instance.new("TextButton")
+Close.Size = UDim2.fromOffset(35,30)
+Close.Position = UDim2.new(1,-43,0,9)
+Close.Text = "X"
+Close.BackgroundColor3 = Theme.Red
+Close.TextColor3 = Theme.White
+Close.Parent = Header
+
+Instance.new("UICorner",Close)
+
+local Sidebar = Instance.new("Frame")
+Sidebar.Position = UDim2.fromOffset(10,58)
+Sidebar.Size = UDim2.fromOffset(135,340)
+Sidebar.BackgroundColor3 = Theme.Panel
+Sidebar.Parent = Main
+
+Instance.new("UICorner",Sidebar)
+
+local Content = Instance.new("Frame")
+Content.Position = UDim2.fromOffset(155,58)
+Content.Size = UDim2.new(1,-165,1,-68)
+Content.BackgroundColor3 = Theme.Panel
+Content.Parent = Main
+
+Instance.new("UICorner",Content)
+
+local Pages = {}
+
+local function CreatePage(name)
+    local page = Instance.new("ScrollingFrame")
+    page.Name = name
+    page.Size = UDim2.new(1,0,1,0)
+    page.BackgroundTransparency = 1
+    page.BorderSizePixel = 0
+    page.ScrollBarThickness = 3
+    page.CanvasSize = UDim2.fromOffset(0,700)
+    page.Visible = false
+    page.Parent = Content
+    Pages[name] = page
+    return page
+end
+
+local function ShowPage(name)
+    for key,page in pairs(Pages) do
+        page.Visible = key == name
+    end
+end
+
+local function Label(parent,text,y)
+    local l = Instance.new("TextLabel")
+    l.Position = UDim2.fromOffset(10,y)
+    l.Size = UDim2.new(1,-20,0,25)
+    l.BackgroundTransparency = 1
+    l.Text = text
+    l.TextColor3 = Theme.White
+    l.TextSize = 12
+    l.Font = Enum.Font.GothamBold
+    l.TextXAlignment = Enum.TextXAlignment.Left
+    l.Parent = parent
+    return l
+end
+
+local function Button(parent,text,y,callback)
+    local b = Instance.new("TextButton")
+    b.Position = UDim2.fromOffset(10,y)
+    b.Size = UDim2.new(1,-20,0,32)
+    b.BackgroundColor3 = Color3.fromRGB(47,47,53)
+    b.TextColor3 = Theme.White
+    b.Text = text
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 11
+    b.Parent = parent
+
+    Instance.new("UICorner",b).CornerRadius = UDim.new(0,6)
+    b.MouseButton1Click:Connect(callback)
+    return b
+end
+
+local function Input(parent,placeholder,y,value)
+    local t = Instance.new("TextBox")
+    t.Position = UDim2.fromOffset(10,y)
+    t.Size = UDim2.new(1,-20,0,32)
+    t.BackgroundColor3 = Color3.fromRGB(43,43,48)
+    t.TextColor3 = Theme.White
+    t.PlaceholderText = placeholder
+    t.PlaceholderColor3 = Theme.Gray
+    t.Text = tostring(value or "")
+    t.Font = Enum.Font.Gotham
+    t.TextSize = 11
+    t.ClearTextOnFocus = false
+    t.Parent = parent
+    Instance.new("UICorner",t)
+    return t
+end
+
+local function Tab(name,y)
+    Button(Sidebar,name,y,function()
+        ShowPage(name)
+    end)
+end
+
+Tab("HOME",5)
+Tab("MOVEMENT",43)
+Tab("AUTO WORK",81)
+Tab("FISHING",119)
+Tab("CUSTOM REROLL",157)
+Tab("GIFT MANAGER",195)
+Tab("SCANNER",233)
+Tab("MAP EXPLORER",271)
+Tab("SETTINGS",309)
+
+-- HOME
+local Home = CreatePage("HOME")
+Label(Home,"WELCOME TO WARNETOPIA V10",10)
+Label(Home,"Player: "..Player.Name,45)
+Label(Home,"PlaceId: "..game.PlaceId,75)
+Label(Home,"JobId: "..game.JobId,105)
+
+-- MOVEMENT
+local Movement = CreatePage("MOVEMENT")
+Label(Movement,"LOCAL MOVEMENT SETTINGS",10)
+
+local FlyStatus = Label(Movement,"FLY: OFF",50)
+local SpeedStatus = Label(Movement,"SPEED: OFF",85)
+
+Button(Movement,"TOGGLE FLY STATE",120,function()
+    Config.Fly = not Config.Fly
+    FlyStatus.Text = "FLY: "..(Config.Fly and "ON" or "OFF")
+end)
+
+Button(Movement,"TOGGLE SPEED STATE",160,function()
+    Config.Speed = not Config.Speed
+    SpeedStatus.Text = "SPEED: "..(Config.Speed and "ON" or "OFF")
+end)
+
+Label(Movement,"Movement integration requires an authorized",210)
+Label(Movement,"character controller.",240)
+
+-- AUTO WORK
+local Work = CreatePage("AUTO WORK")
+Label(Work,"AUTOMATIC JOB MONITOR",10)
+
+local WorkDelay = Input(Work,"Work delay seconds",45,3)
+local WorkStatus = Label(Work,"AUTO WORK: OFF",85)
+
+Button(Work,"START AUTO WORK MONITOR",120,function()
+    Config.WorkDelay = math.clamp(
+        tonumber(WorkDelay.Text) or 3,1,60
+    )
+    Config.AutoWork = true
+    WorkStatus.Text = "AUTO WORK: MONITORING"
+end)
+
+Button(Work,"STOP AUTO WORK",160,function()
+    Config.AutoWork = false
+    WorkStatus.Text = "AUTO WORK: OFF"
+end)
+
+Label(Work,"Job / Chef / Gym / Fishing",210)
+Label(Work,"Actual job completion requires authorized",240)
+Label(Work,"server integration.",270)
+
+-- FISHING
+local Fishing = CreatePage("FISHING")
+Label(Fishing,"FISHING MONITOR",10)
+
+local FishDelay = Input(Fishing,"Fishing delay",45,2)
+local FishStatus = Label(Fishing,"FISHING: OFF",85)
+
+Button(Fishing,"START FISHING MONITOR",120,function()
+    Config.FishingDelay = math.clamp(
+        tonumber(FishDelay.Text) or 2,1,60
+    )
+    Config.AutoFishing = true
+    FishStatus.Text = "FISHING: MONITORING"
+end)
+
+Button(Fishing,"STOP FISHING",160,function()
+    Config.AutoFishing = false
+    FishStatus.Text = "FISHING: OFF"
+end)
+
+-- CUSTOM REROLL
+local Reroll = CreatePage("CUSTOM REROLL")
+Label(Reroll,"CUSTOM REROLL",10)
+
+local Target = Input(Reroll,"Target item / rarity",45,"")
+local Attempts = Input(Reroll,"Maximum attempts",85,100)
+local RerollDelay = Input(Reroll,"Delay seconds",125,2)
+local RerollStatus = Label(Reroll,"REROLL: CONFIGURATION ONLY",170)
+
+Button(Reroll,"SAVE REROLL CONFIG",205,function()
+    Config.RerollTarget = Target.Text
+    Config.MaxAttempts = math.clamp(
+        tonumber(Attempts.Text) or 100,1,10000
+    )
+    Config.RerollDelay = math.clamp(
+        tonumber(RerollDelay.Text) or 2,1,60
+    )
+    RerollStatus.Text = "CONFIGURATION SAVED"
+end)
+
+Button(Reroll,"START REROLL MONITOR",245,function()
+    if Config.RerollTarget == "" then
+        RerollStatus.Text = "ENTER TARGET FIRST"
+        return
+    end
+
+    Config.AutoReroll = true
+    RerollStatus.Text = "MONITORING TARGET"
+end)
+
+Button(Reroll,"STOP REROLL",285,function()
+    Config.AutoReroll = false
+    RerollStatus.Text = "REROLL STOPPED"
+end)
+
+-- GIFT MANAGER
+local Gift = CreatePage("GIFT MANAGER")
+Label(Gift,"GIFT MANAGER",10)
+
+local Recipient = Input(Gift,"Recipient username",45,"")
+local GiftItem = Input(Gift,"Item / Product ID",85,"")
+
+local GiftStatus = Label(Gift,"GIFT: NOT SUBMITTED",130)
+
+Button(Gift,"VALIDATE GIFT DETAILS",165,function()
+    if Recipient.Text == "" or GiftItem.Text == "" then
+        GiftStatus.Text = "COMPLETE ALL FIELDS"
+        return
+    end
+
+    local target = Players:FindFirstChild(Recipient.Text)
+
+    if not target then
+        GiftStatus.Text = "PLAYER NOT FOUND IN SERVER"
+        return
+    end
+
+    GiftStatus.Text = "PLAYER FOUND: "..target.Name
+end)
+
+Label(Gift,"Gift submission requires an authorized",220)
+Label(Gift,"purchase / gifting server implementation.",250)
+
+-- SCANNER
+local Scanner = CreatePage("SCANNER")
+Label(Scanner,"REMOTE INSPECTOR",10)
+
+local Search = Input(Scanner,"Search remote name or path",45,"")
+local ScanStatus = Label(Scanner,"FOUND: 0",85)
+
+local Output = Instance.new("TextLabel")
+Output.Position = UDim2.fromOffset(10,190)
+Output.Size = UDim2.new(1,-20,0,400)
+Output.BackgroundColor3 = Color3.fromRGB(35,35,40)
+Output.TextColor3 = Theme.White
+Output.Font = Enum.Font.Code
+Output.TextSize = 10
+Output.TextWrapped = true
+Output.TextXAlignment = Enum.TextXAlignment.Left
+Output.TextYAlignment = Enum.TextYAlignment.Top
+Output.Parent = Scanner
+
+local Remotes = {}
+
+local function Scan()
+    table.clear(Remotes)
+
+    for _,obj in ipairs(game:GetDescendants()) do
+        if obj:IsA("RemoteEvent")
+        or obj:IsA("RemoteFunction")
+        or obj:IsA("UnreliableRemoteEvent") then
+            table.insert(Remotes,obj)
+        end
+    end
+
+    ScanStatus.Text = "FOUND: "..#Remotes
+end
+
+local function Filter()
+    local q = string.lower(Search.Text)
+    local lines = {}
+
+    for _,obj in ipairs(Remotes) do
+        if obj.Parent then
+            local path = obj:GetFullName()
+
+            if q == "" or string.find(
+                string.lower(path),q,1,true
+            ) then
+                table.insert(lines,
+                    "["..obj.ClassName.."] "..path
+                )
+            end
+        end
+    end
+
+    Output.Text = table.concat(lines,"\n")
+end
+
+Button(Scanner,"SCAN ALL",120,function()
+    Scan()
+    Filter()
+end)
+
+Button(Scanner,"FILTER",155,Filter)
+
+Button(Scanner,"COPY RESULTS",600,function()
+    local lines = {}
+
+    for _,obj in ipairs(Remotes) do
+        if obj.Parent then
+            table.insert(lines,
+                "["..obj.ClassName.."] "..obj:GetFullName()
+            )
+        end
+    end
+
+    local data = table.concat(lines,"\n")
+
+    if typeof(setclipboard) == "function" then
+        pcall(setclipboard,data)
+    else
+        print(data)
+    end
+end)
+
+-- MAP EXPLORER
+local Map = CreatePage("MAP EXPLORER")
+Label(Map,"WORKSPACE EXPLORER",10)
+
+local MapSearch = Input(Map,"Search object name",45,"")
+local MapOutput = Instance.new("TextLabel")
+MapOutput.Position = UDim2.fromOffset(10,140)
+MapOutput.Size = UDim2.new(1,-20,0,400)
+MapOutput.BackgroundColor3 = Color3.fromRGB(35,35,40)
+MapOutput.TextColor3 = Theme.White
+MapOutput.TextSize = 10
+MapOutput.Font = Enum.Font.Code
+MapOutput.TextXAlignment = Enum.TextXAlignment.Left
+MapOutput.TextYAlignment = Enum.TextYAlignment.Top
+MapOutput.TextWrapped = true
+MapOutput.Parent = Map
+
+Button(Map,"SCAN WORKSPACE",90,function()
+    local lines = {}
+    local q = string.lower(MapSearch.Text)
+    local count = 0
+
+    for _,obj in ipairs(workspace:GetDescendants()) do
+        if q == "" or string.find(
+            string.lower(obj.Name),q,1,true
+        ) then
+            count += 1
+            if count <= 300 then
+                table.insert(lines,obj:GetFullName())
+            end
+        end
+    end
+
+    MapOutput.Text = table.concat(lines,"\n")
+        .."\nTotal matches: "..count
+end)
+
+-- SETTINGS
+local Settings = CreatePage("SETTINGS")
+Label(Settings,"GENERAL SETTINGS",10)
+
+Button(Settings,"STOP ALL MONITORS",50,function()
+    Config.AutoWork = false
+    Config.AutoFishing = false
+    Config.AutoReroll = false
+
+    WorkStatus.Text = "AUTO WORK: OFF"
+    FishStatus.Text = "FISHING: OFF"
+    RerollStatus.Text = "REROLL STOPPED"
+end)
+
+Button(Settings,"HIDE / SHOW GUI",90,function()
+    Main.Visible = not Main.Visible
+end)
+
+Button(Settings,"DESTROY HUB",130,function()
+    Config.AutoWork = false
+    Config.AutoFishing = false
+    Config.AutoReroll = false
+    GUI:Destroy()
+    _G.WARNETOPIA_V10 = nil
+end)
+
+-- DRAG
+do
+    local dragging = false
+    local startPos
+    local startInput
+
+    Header.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            startInput = input.Position
+            startPos = Main.Position
+        end
+    end)
+
+    UIS.InputChanged:Connect(function(input)
+        if dragging and (
+            input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch
+        ) then
+            local delta = input.Position - startInput
+            Main.Position = UDim2.new(
+                startPos.X.Scale,
+                startPos.X.Offset + delta.X,
+                startPos.Y.Scale,
+                startPos.Y.Offset + delta.Y
+            )
+        end
+    end)
+
+    UIS.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+end
+
+Close.MouseButton1Click:Connect(function()
+    GUI:Destroy()
+    _G.WARNETOPIA_V10 = nil
+end)
+
+UIS.InputBegan:Connect(function(input,processed)
+    if not processed and input.KeyCode == Enum.KeyCode.RightShift then
+        Main.Visible = not Main.Visible
+    end
+end)
+
+Scan()
+ShowPage("HOME")
+
+print("WARNETOPIA V10 ULTIMATE LOADED")
