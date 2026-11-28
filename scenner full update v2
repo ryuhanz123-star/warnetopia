@@ -1,0 +1,628 @@
+
+--========================================================
+-- WARNETOPIA FULL GAME STRUCTURE SCANNER
+-- DELTA EXECUTOR
+-- READ ONLY - NO REMOTE EXECUTION
+--========================================================
+
+local Players = game:GetService("Players")
+local CoreGui = game:GetService("CoreGui")
+local UIS = game:GetService("UserInputService")
+
+local Player = Players.LocalPlayer
+local GUI_NAME = "WARNETOPIA_STRUCTURE_SCANNER"
+
+--========================================================
+-- CLEAN OLD GUI
+--========================================================
+
+pcall(function()
+    local old = CoreGui:FindFirstChild(GUI_NAME)
+    if old then old:Destroy() end
+end)
+
+pcall(function()
+    local old = Player.PlayerGui:FindFirstChild(GUI_NAME)
+    if old then old:Destroy() end
+end)
+
+--========================================================
+-- SERVICES TO SCAN
+--========================================================
+
+local ServiceNames = {
+    "Workspace",
+    "ReplicatedStorage",
+    "ReplicatedFirst",
+    "ServerStorage",
+    "ServerScriptService",
+    "StarterGui",
+    "StarterPack",
+    "StarterPlayer",
+    "Lighting",
+    "SoundService",
+    "Teams",
+    "TextChatService"
+}
+
+local Services = {}
+
+for _, serviceName in ipairs(ServiceNames) do
+    local success, service = pcall(function()
+        return game:GetService(serviceName)
+    end)
+
+    if success and service then
+        table.insert(Services, service)
+    end
+end
+
+--========================================================
+-- GUI
+--========================================================
+
+local Gui = Instance.new("ScreenGui")
+Gui.Name = GUI_NAME
+Gui.ResetOnSpawn = false
+Gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+if pcall(function()
+    Gui.Parent = CoreGui
+end) then
+else
+    Gui.Parent = Player:WaitForChild("PlayerGui")
+end
+
+local Main = Instance.new("Frame")
+Main.Parent = Gui
+Main.Size = UDim2.new(0, 680, 0, 490)
+Main.Position = UDim2.new(0.5, -340, 0.5, -245)
+Main.BackgroundColor3 = Color3.fromRGB(17, 17, 24)
+Main.BorderSizePixel = 0
+
+local Corner = Instance.new("UICorner")
+Corner.CornerRadius = UDim.new(0, 10)
+Corner.Parent = Main
+
+local Stroke = Instance.new("UIStroke")
+Stroke.Color = Color3.fromRGB(105, 75, 190)
+Stroke.Thickness = 1.5
+Stroke.Parent = Main
+
+--========================================================
+-- HEADER
+--========================================================
+
+local Header = Instance.new("Frame")
+Header.Parent = Main
+Header.Size = UDim2.new(1, 0, 0, 42)
+Header.BackgroundColor3 = Color3.fromRGB(31, 27, 45)
+Header.BorderSizePixel = 0
+
+local Title = Instance.new("TextLabel")
+Title.Parent = Header
+Title.Size = UDim2.new(1, -100, 1, 0)
+Title.Position = UDim2.new(0, 12, 0, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "WARNETOPIA | FULL GAME STRUCTURE"
+Title.TextColor3 = Color3.fromRGB(220, 210, 255)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 13
+Title.TextXAlignment = Enum.TextXAlignment.Left
+
+local Close = Instance.new("TextButton")
+Close.Parent = Header
+Close.Size = UDim2.new(0, 32, 0, 28)
+Close.Position = UDim2.new(1, -39, 0, 7)
+Close.Text = "X"
+Close.Font = Enum.Font.GothamBold
+Close.TextSize = 14
+Close.TextColor3 = Color3.new(1, 1, 1)
+Close.BackgroundColor3 = Color3.fromRGB(150, 45, 55)
+Close.BorderSizePixel = 0
+
+Close.MouseButton1Click:Connect(function()
+    Gui:Destroy()
+end)
+
+--========================================================
+-- DRAG
+--========================================================
+
+local dragging = false
+local dragStart
+local startPos
+
+Header.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = Main.Position
+    end
+end)
+
+UIS.InputChanged:Connect(function(input)
+    if dragging and (
+        input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch
+    ) then
+        local delta = input.Position - dragStart
+
+        Main.Position = UDim2.new(
+            startPos.X.Scale,
+            startPos.X.Offset + delta.X,
+            startPos.Y.Scale,
+            startPos.Y.Offset + delta.Y
+        )
+    end
+end)
+
+UIS.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
+    end
+end)
+
+--========================================================
+-- STATUS
+--========================================================
+
+local Status = Instance.new("TextLabel")
+Status.Parent = Main
+Status.Position = UDim2.new(0, 12, 0, 47)
+Status.Size = UDim2.new(1, -24, 0, 22)
+Status.BackgroundTransparency = 1
+Status.Text = "Status: Menunggu pemindaian..."
+Status.TextColor3 = Color3.fromRGB(180, 180, 190)
+Status.Font = Enum.Font.Gotham
+Status.TextSize = 11
+Status.TextXAlignment = Enum.TextXAlignment.Left
+
+--========================================================
+-- SEARCH
+--========================================================
+
+local Search = Instance.new("TextBox")
+Search.Parent = Main
+Search.Position = UDim2.new(0, 12, 0, 74)
+Search.Size = UDim2.new(1, -24, 0, 32)
+Search.BackgroundColor3 = Color3.fromRGB(30, 30, 39)
+Search.TextColor3 = Color3.new(1, 1, 1)
+Search.PlaceholderText = "Cari service, folder, model, script..."
+Search.PlaceholderColor3 = Color3.fromRGB(130, 130, 140)
+Search.Font = Enum.Font.Gotham
+Search.TextSize = 11
+Search.ClearTextOnFocus = false
+Search.Text = ""
+Search.BorderSizePixel = 0
+
+Instance.new("UICorner", Search).CornerRadius = UDim.new(0, 6)
+
+--========================================================
+-- FILTER BUTTONS
+--========================================================
+
+local FilterFrame = Instance.new("Frame")
+FilterFrame.Parent = Main
+FilterFrame.Position = UDim2.new(0, 12, 0, 115)
+FilterFrame.Size = UDim2.new(1, -24, 0, 32)
+FilterFrame.BackgroundTransparency = 1
+
+local function MakeButton(parent, name, text, width, position, color)
+    local button = Instance.new("TextButton")
+    button.Name = name
+    button.Parent = parent
+    button.Size = UDim2.new(0, width, 1, 0)
+    button.Position = UDim2.new(0, position, 0, 0)
+    button.BackgroundColor3 = color or Color3.fromRGB(47, 43, 63)
+    button.Text = text
+    button.TextColor3 = Color3.new(1, 1, 1)
+    button.Font = Enum.Font.GothamBold
+    button.TextSize = 10
+    button.BorderSizePixel = 0
+
+    Instance.new("UICorner", button).CornerRadius = UDim.new(0, 5)
+
+    return button
+end
+
+local AllButton = MakeButton(FilterFrame, "All", "ALL", 65, 0)
+local ScriptsButton = MakeButton(FilterFrame, "Scripts", "SCRIPTS", 75, 72)
+local WorkspaceButton = MakeButton(FilterFrame, "Workspace", "WORKSPACE", 95, 154)
+local StarterButton = MakeButton(FilterFrame, "Starter", "STARTER", 80, 256)
+local RefreshButton = MakeButton(
+    FilterFrame, "Refresh", "RESCAN", 85, 0,
+    Color3.fromRGB(85, 60, 150)
+)
+RefreshButton.Position = UDim2.new(1, -85, 0, 0)
+
+--========================================================
+-- RESULTS
+--========================================================
+
+local List = Instance.new("ScrollingFrame")
+List.Parent = Main
+List.Position = UDim2.new(0, 12, 0, 155)
+List.Size = UDim2.new(1, -24, 1, -225)
+List.BackgroundColor3 = Color3.fromRGB(23, 23, 31)
+List.BorderSizePixel = 0
+List.ScrollBarThickness = 5
+List.ScrollBarImageColor3 = Color3.fromRGB(120, 95, 190)
+List.CanvasSize = UDim2.new(0, 0, 0, 0)
+
+Instance.new("UICorner", List).CornerRadius = UDim.new(0, 7)
+
+local ListLayout = Instance.new("UIListLayout")
+ListLayout.Parent = List
+ListLayout.Padding = UDim.new(0, 3)
+ListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+local ListPadding = Instance.new("UIPadding")
+ListPadding.Parent = List
+ListPadding.PaddingTop = UDim.new(0, 6)
+ListPadding.PaddingLeft = UDim.new(0, 6)
+ListPadding.PaddingRight = UDim.new(0, 6)
+
+ListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+    List.CanvasSize = UDim2.new(
+        0, 0, 0, ListLayout.AbsoluteContentSize.Y + 15
+    )
+end)
+
+--========================================================
+-- COPY
+--========================================================
+
+local function CopyText(text)
+    if typeof(setclipboard) == "function" then
+        local success = pcall(setclipboard, text)
+        if success then
+            Status.Text = "Berhasil disalin ke clipboard."
+            return true
+        end
+    end
+
+    if typeof(toclipboard) == "function" then
+        local success = pcall(toclipboard, text)
+        if success then
+            Status.Text = "Berhasil disalin ke clipboard."
+            return true
+        end
+    end
+
+    Status.Text = "Clipboard tidak tersedia di executor."
+    return false
+end
+
+--========================================================
+-- DATA
+--========================================================
+
+local Records = {}
+local CurrentFilter = "ALL"
+local MAX_ROWS = 500
+local Scanning = false
+
+local function IsScript(obj)
+    return obj:IsA("Script")
+        or obj:IsA("LocalScript")
+        or obj:IsA("ModuleScript")
+end
+
+local function GetObjectPath(obj)
+    local success, path = pcall(function()
+        return obj:GetFullName()
+    end)
+
+    return success and ("game." .. path) or obj.Name
+end
+
+local function AddRecord(obj, service)
+    local scriptType = IsScript(obj)
+
+    table.insert(Records, {
+        Object = obj,
+        Name = obj.Name,
+        Class = obj.ClassName,
+        Path = GetObjectPath(obj),
+        Service = service.Name,
+        IsScript = scriptType,
+        Order = #Records + 1
+    })
+end
+
+--========================================================
+-- SCAN
+--========================================================
+
+local function ScanGame()
+    if Scanning then return end
+
+    Scanning = true
+    table.clear(Records)
+
+    Status.Text = "Status: Memindai struktur game..."
+
+    task.spawn(function()
+        for _, service in ipairs(Services) do
+            AddRecord(service, service)
+
+            local success, descendants = pcall(function()
+                return service:GetDescendants()
+            end)
+
+            if success then
+                for index, obj in ipairs(descendants) do
+                    AddRecord(obj, service)
+
+                    if index % 300 == 0 then
+                        task.wait()
+                    end
+                end
+            end
+        end
+
+        Scanning = false
+
+        local scriptCount = 0
+
+        for _, record in ipairs(Records) do
+            if record.IsScript then
+                scriptCount += 1
+            end
+        end
+
+        Status.Text = "Scan selesai | Objek: "
+            .. #Records .. " | Script: " .. scriptCount
+
+        task.defer(function()
+            if Gui.Parent then
+                Render()
+            end
+        end)
+    end)
+end
+
+--========================================================
+-- FILTER
+--========================================================
+
+local function MatchesFilter(record)
+    if CurrentFilter == "SCRIPTS" then
+        return record.IsScript
+    elseif CurrentFilter == "WORKSPACE" then
+        return record.Service == "Workspace"
+    elseif CurrentFilter == "STARTER" then
+        return record.Service == "StarterPlayer"
+            or record.Service == "StarterGui"
+            or record.Service == "StarterPack"
+    end
+
+    return true
+end
+
+--========================================================
+-- RENDER
+--========================================================
+
+function Render()
+    for _, child in ipairs(List:GetChildren()) do
+        if child:IsA("TextButton") then
+            child:Destroy()
+        end
+    end
+
+    local keyword = string.lower(Search.Text or "")
+    local shown = 0
+    local total = 0
+
+    for _, record in ipairs(Records) do
+        local matchesSearch = keyword == ""
+            or string.find(
+                string.lower(
+                    record.Name .. " " ..
+                    record.Class .. " " ..
+                    record.Path
+                ),
+                keyword,
+                1,
+                true
+            )
+
+        if MatchesFilter(record) and matchesSearch then
+            total += 1
+
+            if shown < MAX_ROWS then
+                shown += 1
+
+                local row = Instance.new("TextButton")
+                row.Parent = List
+                row.LayoutOrder = record.Order
+                row.Size = UDim2.new(1, -5, 0, 37)
+                row.BackgroundColor3 = record.IsScript
+                    and Color3.fromRGB(55, 39, 55)
+                    or Color3.fromRGB(35, 35, 47)
+                row.Text = ""
+                row.BorderSizePixel = 0
+
+                Instance.new("UICorner", row).CornerRadius =
+                    UDim.new(0, 5)
+
+                local label = Instance.new("TextLabel")
+                label.Parent = row
+                label.Position = UDim2.new(0, 8, 0, 1)
+                label.Size = UDim2.new(1, -16, 0, 17)
+                label.BackgroundTransparency = 1
+                label.Text = "[" .. record.Class .. "] " .. record.Name
+                label.TextColor3 = record.IsScript
+                    and Color3.fromRGB(255, 180, 210)
+                    or Color3.fromRGB(215, 210, 245)
+                label.Font = Enum.Font.GothamBold
+                label.TextSize = 10
+                label.TextXAlignment = Enum.TextXAlignment.Left
+                label.TextTruncate = Enum.TextTruncate.AtEnd
+
+                local path = Instance.new("TextLabel")
+                path.Parent = row
+                path.Position = UDim2.new(0, 8, 0, 19)
+                path.Size = UDim2.new(1, -16, 0, 15)
+                path.BackgroundTransparency = 1
+                path.Text = record.Path
+                path.TextColor3 = Color3.fromRGB(145, 145, 160)
+                path.Font = Enum.Font.Gotham
+                path.TextSize = 9
+                path.TextXAlignment = Enum.TextXAlignment.Left
+                path.TextTruncate = Enum.TextTruncate.AtEnd
+
+                row.MouseButton1Click:Connect(function()
+                    CopyText(record.Path)
+                end)
+            end
+        end
+    end
+
+    Status.Text = "Menampilkan " .. shown .. " dari " .. total
+        .. " objek | Klik baris untuk salin path"
+end
+
+--========================================================
+-- EXPORT DATA
+--========================================================
+
+local function ExportData(filter)
+    local output = {}
+
+    table.insert(output, "========================================")
+    table.insert(output, "WARNETOPIA FULL GAME STRUCTURE REPORT")
+    table.insert(output, "Game: " .. game.Name)
+    table.insert(output, "PlaceId: " .. tostring(game.PlaceId))
+    table.insert(output, "Generated: " .. os.date("%Y-%m-%d %H:%M:%S"))
+    table.insert(output, "========================================")
+    table.insert(output, "")
+
+    local count = 0
+    local scriptCount = 0
+
+    for _, record in ipairs(Records) do
+        local include = filter == "ALL"
+            or (filter == "SCRIPTS" and record.IsScript)
+            or (filter == "WORKSPACE" and record.Service == "Workspace")
+            or (filter == "STARTER" and (
+                record.Service == "StarterPlayer"
+                or record.Service == "StarterGui"
+                or record.Service == "StarterPack"
+            ))
+
+        if include then
+            count += 1
+
+            if record.IsScript then
+                scriptCount += 1
+            end
+
+            table.insert(output,
+                string.format(
+                    "%04d | [%s] %s",
+                    count,
+                    record.Class,
+                    record.Name
+                )
+            )
+
+            table.insert(output, "     Path: " .. record.Path)
+            table.insert(output, "     Service: " .. record.Service)
+            table.insert(output, "")
+        end
+    end
+
+    table.insert(output, "========================================")
+    table.insert(output, "TOTAL OBJECTS: " .. count)
+    table.insert(output, "TOTAL SCRIPTS: " .. scriptCount)
+    table.insert(output, "========================================")
+
+    return table.concat(output, "\n")
+end
+
+--========================================================
+-- FOOTER
+--========================================================
+
+local Footer = Instance.new("Frame")
+Footer.Parent = Main
+Footer.Position = UDim2.new(0, 12, 1, -57)
+Footer.Size = UDim2.new(1, -24, 0, 43)
+Footer.BackgroundTransparency = 1
+
+local CopyAll = MakeButton(
+    Footer, "CopyAll", "COPY ALL", 105, 0,
+    Color3.fromRGB(80, 60, 145)
+)
+
+local CopyScripts = MakeButton(
+    Footer, "CopyScripts", "COPY SCRIPTS", 115, 112,
+    Color3.fromRGB(125, 55, 80)
+)
+
+local CopyWorkspace = MakeButton(
+    Footer, "CopyWorkspace", "COPY WORKSPACE", 125, 234,
+    Color3.fromRGB(55, 90, 135)
+)
+
+local CopyStarter = MakeButton(
+    Footer, "CopyStarter", "COPY STARTER", 115, 365,
+    Color3.fromRGB(45, 110, 85)
+)
+
+CopyAll.MouseButton1Click:Connect(function()
+    CopyText(ExportData("ALL"))
+end)
+
+CopyScripts.MouseButton1Click:Connect(function()
+    CopyText(ExportData("SCRIPTS"))
+end)
+
+CopyWorkspace.MouseButton1Click:Connect(function()
+    CopyText(ExportData("WORKSPACE"))
+end)
+
+CopyStarter.MouseButton1Click:Connect(function()
+    CopyText(ExportData("STARTER"))
+end)
+
+--========================================================
+-- FILTER EVENTS
+--========================================================
+
+AllButton.MouseButton1Click:Connect(function()
+    CurrentFilter = "ALL"
+    Render()
+end)
+
+ScriptsButton.MouseButton1Click:Connect(function()
+    CurrentFilter = "SCRIPTS"
+    Render()
+end)
+
+WorkspaceButton.MouseButton1Click:Connect(function()
+    CurrentFilter = "WORKSPACE"
+    Render()
+end)
+
+StarterButton.MouseButton1Click:Connect(function()
+    CurrentFilter = "STARTER"
+    Render()
+end)
+
+RefreshButton.MouseButton1Click:Connect(ScanGame)
+
+Search:GetPropertyChangedSignal("Text"):Connect(function()
+    Render()
+end)
+
+--========================================================
+-- START
+--========================================================
+
+ScanGame()
