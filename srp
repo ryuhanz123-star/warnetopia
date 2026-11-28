@@ -1,0 +1,273 @@
+
+--[[
+    WARNETOPIA HUB
+    Version: 1.0
+    Roblox Studio LocalScript
+]]
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+
+local Player = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+local Character, Humanoid, Root
+
+local function UpdateCharacter()
+    Character = Player.Character or Player.CharacterAdded:Wait()
+    Humanoid = Character:WaitForChild("Humanoid")
+    Root = Character:WaitForChild("HumanoidRootPart")
+end
+
+UpdateCharacter()
+Player.CharacterAdded:Connect(function()
+    task.wait(1)
+    UpdateCharacter()
+end)
+
+-- SETTINGS
+local SpeedEnabled = false
+local FlyEnabled = false
+local InvisibleEnabled = false
+local WalkSpeed = 32
+local FlySpeed = 60
+
+local FlyConnection
+local FlyVelocity
+local FlyGyro
+
+-- GUI
+local Gui = Instance.new("ScreenGui")
+Gui.Name = "WARNETOPIA_HUB"
+Gui.ResetOnSpawn = false
+Gui.Parent = Player:WaitForChild("PlayerGui")
+
+local Main = Instance.new("Frame")
+Main.Name = "Main"
+Main.Size = UDim2.fromOffset(340, 390)
+Main.Position = UDim2.new(0.5, -170, 0.5, -195)
+Main.BackgroundColor3 = Color3.fromRGB(18, 18, 23)
+Main.BorderSizePixel = 0
+Main.Parent = Gui
+
+local Corner = Instance.new("UICorner")
+Corner.CornerRadius = UDim.new(0, 12)
+Corner.Parent = Main
+
+local Header = Instance.new("TextLabel")
+Header.Size = UDim2.new(1, 0, 0, 48)
+Header.BackgroundColor3 = Color3.fromRGB(28, 28, 36)
+Header.Text = "WARNETOPIA HUB"
+Header.TextColor3 = Color3.fromRGB(255, 255, 255)
+Header.TextSize = 19
+Header.Font = Enum.Font.GothamBold
+Header.Parent = Main
+
+local HeaderCorner = Instance.new("UICorner")
+HeaderCorner.CornerRadius = UDim.new(0, 12)
+HeaderCorner.Parent = Header
+
+local Container = Instance.new("Frame")
+Container.Position = UDim2.fromOffset(12, 60)
+Container.Size = UDim2.new(1, -24, 1, -72)
+Container.BackgroundTransparency = 1
+Container.Parent = Main
+
+local Layout = Instance.new("UIListLayout")
+Layout.Padding = UDim.new(0, 8)
+Layout.Parent = Container
+
+local function CreateButton(Name, Callback)
+    local Button = Instance.new("TextButton")
+    Button.Size = UDim2.new(1, 0, 0, 42)
+    Button.BackgroundColor3 = Color3.fromRGB(38, 38, 48)
+    Button.TextColor3 = Color3.new(1, 1, 1)
+    Button.TextSize = 14
+    Button.Font = Enum.Font.GothamSemibold
+    Button.Text = Name
+    Button.Parent = Container
+
+    local C = Instance.new("UICorner")
+    C.CornerRadius = UDim.new(0, 8)
+    C.Parent = Button
+
+    Button.MouseButton1Click:Connect(function()
+        Callback(Button)
+    end)
+
+    return Button
+end
+
+local function UpdateButton(Button, Name, Enabled)
+    Button.Text = Name .. (Enabled and " : ON" or " : OFF")
+    Button.BackgroundColor3 = Enabled
+        and Color3.fromRGB(20, 115, 75)
+        or Color3.fromRGB(38, 38, 48)
+end
+
+-- SPEED
+local SpeedButton = CreateButton("SPEED : OFF", function(Button)
+    SpeedEnabled = not SpeedEnabled
+
+    if Humanoid then
+        Humanoid.WalkSpeed = SpeedEnabled and WalkSpeed or 16
+    end
+
+    UpdateButton(Button, "SPEED", SpeedEnabled)
+end)
+
+-- FLY
+local function StopFly()
+    FlyEnabled = false
+
+    if FlyConnection then
+        FlyConnection:Disconnect()
+        FlyConnection = nil
+    end
+
+    if FlyVelocity then
+        FlyVelocity:Destroy()
+        FlyVelocity = nil
+    end
+
+    if FlyGyro then
+        FlyGyro:Destroy()
+        FlyGyro = nil
+    end
+end
+
+local function StartFly()
+    if not Root then return end
+
+    FlyVelocity = Instance.new("BodyVelocity")
+    FlyVelocity.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+    FlyVelocity.Velocity = Vector3.zero
+    FlyVelocity.Parent = Root
+
+    FlyGyro = Instance.new("BodyGyro")
+    FlyGyro.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
+    FlyGyro.P = 10000
+    FlyGyro.Parent = Root
+
+    FlyConnection = RunService.RenderStepped:Connect(function()
+        if not FlyEnabled or not Root then return end
+
+        local Direction = Vector3.zero
+
+        if UIS:IsKeyDown(Enum.KeyCode.W) then
+            Direction += Camera.CFrame.LookVector
+        end
+
+        if UIS:IsKeyDown(Enum.KeyCode.S) then
+            Direction -= Camera.CFrame.LookVector
+        end
+
+        if UIS:IsKeyDown(Enum.KeyCode.A) then
+            Direction -= Camera.CFrame.RightVector
+        end
+
+        if UIS:IsKeyDown(Enum.KeyCode.D) then
+            Direction += Camera.CFrame.RightVector
+        end
+
+        if UIS:IsKeyDown(Enum.KeyCode.Space) then
+            Direction += Vector3.yAxis
+        end
+
+        if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then
+            Direction -= Vector3.yAxis
+        end
+
+        FlyVelocity.Velocity =
+            Direction.Magnitude > 0
+            and Direction.Unit * FlySpeed
+            or Vector3.zero
+
+        FlyGyro.CFrame = Camera.CFrame
+    end)
+end
+
+local FlyButton = CreateButton("FLY : OFF", function(Button)
+    FlyEnabled = not FlyEnabled
+
+    if FlyEnabled then
+        StartFly()
+    else
+        StopFly()
+    end
+
+    UpdateButton(Button, "FLY", FlyEnabled)
+end)
+
+-- INVISIBLE (LOCAL VISUAL ONLY)
+local InvisibleButton = CreateButton("INVISIBLE : OFF", function(Button)
+    InvisibleEnabled = not InvisibleEnabled
+
+    if Character then
+        for _, Object in ipairs(Character:GetDescendants()) do
+            if Object:IsA("BasePart") then
+                Object.LocalTransparencyModifier =
+                    InvisibleEnabled and 1 or 0
+            end
+        end
+    end
+
+    UpdateButton(Button, "INVISIBLE", InvisibleEnabled)
+end)
+
+-- AUTO FISHING PLACEHOLDER
+local FishingButton = CreateButton("AUTO FISHING : NOT CONFIGURED", function()
+    warn("Fishing requires an authorized server fishing system.")
+end)
+
+-- AUTO SELL PLACEHOLDER
+local SellButton = CreateButton("AUTO SELL : NOT CONFIGURED", function()
+    warn("Selling requires an authorized server selling system.")
+end)
+
+-- AUTO JOB PLACEHOLDER
+local JobButton = CreateButton("AUTO JOB : NOT CONFIGURED", function()
+    warn("Jobs require an authorized server job system.")
+end)
+
+-- JOB TELEPORT PLACEHOLDER
+local TeleportButton = CreateButton("JOB TELEPORT : NOT CONFIGURED", function()
+    warn("Configure authorized job destinations first.")
+end)
+
+-- OPEN / CLOSE
+local Toggle = Instance.new("TextButton")
+Toggle.Name = "OpenButton"
+Toggle.Size = UDim2.fromOffset(105, 38)
+Toggle.Position = UDim2.new(0, 15, 0.5, 0)
+Toggle.BackgroundColor3 = Color3.fromRGB(25, 25, 32)
+Toggle.Text = "WARNETOPIA"
+Toggle.TextColor3 = Color3.new(1, 1, 1)
+Toggle.TextSize = 13
+Toggle.Font = Enum.Font.GothamBold
+Toggle.Parent = Gui
+
+local ToggleCorner = Instance.new("UICorner")
+ToggleCorner.CornerRadius = UDim.new(0, 8)
+ToggleCorner.Parent = Toggle
+
+Toggle.MouseButton1Click:Connect(function()
+    Main.Visible = not Main.Visible
+end)
+
+UIS.InputBegan:Connect(function(Input, Processed)
+    if Processed then return end
+
+    if Input.KeyCode == Enum.KeyCode.RightShift then
+        Main.Visible = not Main.Visible
+    end
+end)
+
+Player.CharacterAdded:Connect(function()
+    StopFly()
+    SpeedEnabled = false
+    InvisibleEnabled = false
+end)
+
+print("WARNETOPIA HUB Loaded Successfully")
