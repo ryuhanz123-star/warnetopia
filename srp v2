@@ -1,0 +1,157 @@
+
+--[[
+    WARNETOPIA HUB
+    SCHOOL RP EDITION
+    GUI OPEN / CLOSE
+]]
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+
+local Player = Players.LocalPlayer
+local PG = Player:WaitForChild("PlayerGui")
+
+-- Remove old GUI
+if PG:FindFirstChild("WARNETOPIA_SRP") then
+    PG.WARNETOPIA_SRP:Destroy()
+end
+
+local GUI = Instance.new("ScreenGui")
+GUI.Name = "WARNETOPIA_SRP"
+GUI.ResetOnSpawn = false
+GUI.Parent = PG
+
+-- Main panel
+local Main = Instance.new("Frame")
+Main.Size = UDim2.fromOffset(340, 390)
+Main.Position = UDim2.new(0.5, -170, 0.5, -195)
+Main.BackgroundColor3 = Color3.fromRGB(12, 12, 12)
+Main.BorderSizePixel = 0
+Main.Visible = true
+Main.Parent = GUI
+
+Instance.new("UICorner", Main).CornerRadius =
+    UDim.new(0, 12)
+
+local Stroke = Instance.new("UIStroke")
+Stroke.Color = Color3.fromRGB(230, 230, 230)
+Stroke.Thickness = 2
+Stroke.Parent = Main
+
+-- Header
+local Header = Instance.new("TextLabel")
+Header.Size = UDim2.new(1, -55, 0, 48)
+Header.Position = UDim2.fromOffset(12, 0)
+Header.BackgroundTransparency = 1
+Header.Text = "W A R N E T O P I A"
+Header.TextColor3 = Color3.new(1, 1, 1)
+Header.Font = Enum.Font.GothamBold
+Header.TextSize = 15
+Header.Parent = Main
+
+-- Close button
+local Close = Instance.new("TextButton")
+Close.Size = UDim2.fromOffset(42, 35)
+Close.Position = UDim2.new(1, -48, 0, 7)
+Close.Text = "X"
+Close.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+Close.TextColor3 = Color3.new(1, 1, 1)
+Close.Font = Enum.Font.GothamBold
+Close.Parent = Main
+
+Instance.new("UICorner", Close).CornerRadius =
+    UDim.new(0, 7)
+
+-- Content
+local Content = Instance.new("Frame")
+Content.Position = UDim2.fromOffset(12, 58)
+Content.Size = UDim2.new(1, -24, 1, -70)
+Content.BackgroundTransparency = 1
+Content.Parent = Main
+
+local Layout = Instance.new("UIListLayout")
+Layout.Padding = UDim.new(0, 8)
+Layout.Parent = Content
+
+local function CreateButton(name, callback)
+    local B = Instance.new("TextButton")
+    B.Size = UDim2.new(1, 0, 0, 40)
+    B.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+    B.TextColor3 = Color3.new(1, 1, 1)
+    B.Text = name
+    B.Font = Enum.Font.GothamSemibold
+    B.TextSize = 13
+    B.Parent = Content
+
+    Instance.new("UICorner", B).CornerRadius =
+        UDim.new(0, 7)
+
+    B.MouseButton1Click:Connect(function()
+        callback(B)
+    end)
+
+    return B
+end
+
+-- Feature buttons
+CreateButton("TP TO NPC", function()
+    warn("NPC teleport requires an authorized game integration.")
+end)
+
+CreateButton("AUTO FISHING", function()
+    warn("Fishing integration not configured.")
+end)
+
+CreateButton("AUTO SELL", function()
+    warn("Selling integration not configured.")
+end)
+
+CreateButton("AUTO JOB", function()
+    warn("Job integration not configured.")
+end)
+
+CreateButton("FLY", function()
+    warn("Fly requires an authorized implementation.")
+end)
+
+CreateButton("INVISIBLE", function()
+    warn("Invisible requires an authorized implementation.")
+end)
+
+CreateButton("SPEED", function()
+    warn("Speed requires an authorized implementation.")
+end)
+
+-- Floating open button
+local Open = Instance.new("TextButton")
+Open.Size = UDim2.fromOffset(115, 40)
+Open.Position = UDim2.new(0, 15, 0.5, 0)
+Open.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+Open.Text = "W  HUB"
+Open.TextColor3 = Color3.new(1, 1, 1)
+Open.Font = Enum.Font.GothamBold
+Open.TextSize = 14
+Open.Parent = GUI
+
+Instance.new("UICorner", Open).CornerRadius =
+    UDim.new(0, 8)
+
+-- Open / Close
+Close.MouseButton1Click:Connect(function()
+    Main.Visible = false
+end)
+
+Open.MouseButton1Click:Connect(function()
+    Main.Visible = not Main.Visible
+end)
+
+-- Right Shift shortcut
+UIS.InputBegan:Connect(function(input, processed)
+    if processed then return end
+
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        Main.Visible = not Main.Visible
+    end
+end)
+
+print("WARNETOPIA SRP LOADED")
