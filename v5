@@ -1,0 +1,456 @@
+--==================================================
+-- WARNETOPIA HUB V2 (DELTA / MOBILE OPTIMIZED)
+-- SEKOLAHAN RP DPR x PUNK
+-- CROSS-PLATFORM (PC & MOBILE)
+--==================================================
+
+repeat task.wait() until game:IsLoaded()
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Player = Players.LocalPlayer
+local PlayerGui = Player:WaitForChild("PlayerGui")
+local Camera = workspace.CurrentCamera
+
+--==================================================
+-- REMOTE CONNECTION (ANTI CRASH)
+--==================================================
+
+local RemoteFolder = ReplicatedStorage:FindFirstChild("WARNETOPIA_Remotes")
+local Remote = RemoteFolder and RemoteFolder:FindFirstChild("MainEvent")
+
+if not Remote then
+    warn("WARNETOPIA: Server integration not found! (GUI will still load)")
+end
+
+local function FireRemote(Action)
+    if Remote then
+        pcall(function()
+            Remote:FireServer(Action)
+        end)
+    end
+end
+
+--==================================================
+-- CLEAN OLD GUI
+--==================================================
+
+local Old = PlayerGui:FindFirstChild("WARNETOPIA_SRP_V2")
+if Old then Old:Destroy() end
+
+--==================================================
+-- PLAYER
+--==================================================
+
+local Character, Humanoid, Root
+
+local function UpdateCharacter()
+    Character = Player.Character or Player.CharacterAdded:Wait()
+    Humanoid = Character:WaitForChild("Humanoid")
+    Root = Character:WaitForChild("HumanoidRootPart")
+end
+
+UpdateCharacter()
+
+--==================================================
+-- SETTINGS
+--==================================================
+
+local Settings = {
+    AutoFishing = false,
+    AutoSell = false,
+    Fly = false,
+    Speed = false,
+    Invisible = false,
+    WalkSpeed = 32,
+    FlySpeed = 60
+}
+
+local OriginalSpeed = 16
+local FlyConnection
+local FlyVelocity
+local FlyGyro
+local OriginalTransparency = {}
+
+--==================================================
+-- GUI CREATION
+--==================================================
+
+local GUI = Instance.new("ScreenGui")
+GUI.Name = "WARNETOPIA_SRP_V2"
+GUI.ResetOnSpawn = false
+GUI.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+GUI.Parent = PlayerGui
+
+-- AUTO SCALE FOR MOBILE (Agar pas di semua layar HP)
+local UIScale = Instance.new("UIScale")
+local ScreenHeight = Camera.ViewportSize.Y
+UIScale.Scale = math.clamp(ScreenHeight / 850, 0.65, 1.1)
+UIScale.Parent = GUI
+
+local Main = Instance.new("Frame")
+Main.Size = UDim2.fromOffset(340, 460)
+Main.Position = UDim2.new(0.5, -170, 0.5, -230)
+Main.BackgroundColor3 = Color3.fromRGB(15, 15, 18)
+Main.BorderSizePixel = 0
+Main.Parent = GUI
+
+Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 12)
+
+local Border = Instance.new("UIStroke")
+Border.Color = Color3.fromRGB(80, 80, 85)
+Border.Thickness = 1.5
+Border.Parent = Main
+
+--==================================================
+-- HEADER
+--==================================================
+
+local Header = Instance.new("Frame")
+Header.Size = UDim2.new(1, 0, 0, 45)
+Header.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
+Header.Parent = Main
+Instance.new("UICorner", Header).CornerRadius = UDim.new(0, 12)
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, -50, 1, 0)
+Title.Position = UDim2.fromOffset(15, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "WARNETOPIA HUB"
+Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 16
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = Header
+
+local Close = Instance.new("TextButton")
+Close.Size = UDim2.fromOffset(35, 30)
+Close.Position = UDim2.new(1, -42, 0, 7)
+Close.Text = "X"
+Close.TextColor3 = Color3.fromRGB(255, 255, 255)
+Close.BackgroundColor3 = Color3.fromRGB(180, 40, 40)
+Close.Font = Enum.Font.GothamBold
+Close.TextSize = 14
+Close.Parent = Header
+Instance.new("UICorner", Close).CornerRadius = UDim.new(0, 6)
+
+--==================================================
+-- STATUS
+--==================================================
+
+local Status = Instance.new("TextLabel")
+Status.Position = UDim2.fromOffset(15, 50)
+Status.Size = UDim2.new(1, -30, 0, 22)
+Status.BackgroundTransparency = 1
+Status.Text = "SRP V2 | CONNECTED"
+Status.TextColor3 = Color3.fromRGB(120, 220, 120)
+Status.Font = Enum.Font.GothamMedium
+Status.TextSize = 11
+Status.TextXAlignment = Enum.TextXAlignment.Left
+Status.Parent = Main
+
+local function Notify(message)
+    Status.Text = tostring(message)
+end
+
+--==================================================
+-- SCROLL & UI COMPONENTS
+--==================================================
+
+local Scroll = Instance.new("ScrollingFrame")
+Scroll.Position = UDim2.fromOffset(12, 75)
+Scroll.Size = UDim2.new(1, -24, 1, -85)
+Scroll.BackgroundTransparency = 1
+Scroll.BorderSizePixel = 0
+Scroll.ScrollBarThickness = 3
+Scroll.ScrollBarImageColor3 = Color3.fromRGB(100, 100, 100)
+Scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+Scroll.CanvasSize = UDim2.new()
+Scroll.ScrollingEnabled = true
+Scroll.Parent = Main
+
+local Layout = Instance.new("UIListLayout")
+Layout.Padding = UDim.new(0, 6)
+Layout.Parent = Scroll
+
+local function Section(Name)
+    local Label = Instance.new("TextLabel")
+    Label.Size = UDim2.new(1, 0, 0, 22)
+    Label.BackgroundTransparency = 1
+    Label.Text = "  " .. Name
+    Label.TextColor3 = Color3.fromRGB(150, 150, 155)
+    Label.Font = Enum.Font.GothamBold
+    Label.TextSize = 11
+    Label.TextXAlignment = Enum.TextXAlignment.Left
+    Label.Parent = Scroll
+end
+
+local function Button(Name, Callback)
+    local B = Instance.new("TextButton")
+    B.Size = UDim2.new(1, 0, 0, 36) -- Sedikit lebih besar untuk sentuhan HP
+    B.BackgroundColor3 = Color3.fromRGB(35, 35, 40)
+    B.TextColor3 = Color3.fromRGB(240, 240, 240)
+    B.Text = Name
+    B.Font = Enum.Font.GothamSemibold
+    B.TextSize = 12
+    B.AutoButtonColor = true
+    B.Parent = Scroll
+    Instance.new("UICorner", B).CornerRadius = UDim.new(0, 6)
+
+    B.MouseButton1Click:Connect(function()
+        Callback(B)
+    end)
+    return B
+end
+
+local function Toggle(Name, Callback)
+    local Enabled = false
+    local B = Button(Name .. " : OFF", function()
+        Enabled = not Enabled
+        B.Text = Name .. (Enabled and " : ON" or " : OFF")
+        B.BackgroundColor3 = Enabled and Color3.fromRGB(20, 120, 70) or Color3.fromRGB(35, 35, 40)
+        Callback(Enabled)
+    end)
+    return B
+end
+
+--==================================================
+-- FISHING & JOB SYSTEM
+--==================================================
+
+Section("FISHING SYSTEM")
+
+Toggle("AUTO FISHING", function(Value)
+    Settings.AutoFishing = Value
+    if Value then
+        task.spawn(function()
+            while Settings.AutoFishing and GUI.Parent do
+                FireRemote("Fish")
+                task.wait(3.5 + math.random() * 1.5) -- Random delay anti-detect
+            end
+        end)
+    end
+end)
+
+Toggle("AUTO SELL", function(Value)
+    Settings.AutoSell = Value
+    if Value then
+        task.spawn(function()
+            while Settings.AutoSell and GUI.Parent do
+                FireRemote("Sell")
+                task.wait(2.5 + math.random() * 1.0)
+            end
+        end)
+    end
+end)
+
+Button("TP FISHING SPOT", function() FireRemote("TeleportFishing") end)
+Button("TP SELL NPC", function() FireRemote("TeleportSell") end)
+
+Section("JOB SYSTEM")
+
+Button("TP JOB NPC", function() FireRemote("TeleportJob") end)
+Button("START JOB", function() FireRemote("StartJob") end)
+Button("COMPLETE JOB", function() FireRemote("CompleteJob") end)
+
+--==================================================
+-- PLAYER SETTINGS (SPEED)
+--==================================================
+
+Section("PLAYER SETTINGS")
+
+Toggle("SPEED HACK", function(Value)
+    Settings.Speed = Value
+    if Humanoid then
+        Humanoid.WalkSpeed = Value and Settings.WalkSpeed or OriginalSpeed
+    end
+end)
+
+Button("CHANGE SPEED (+8)", function()
+    Settings.WalkSpeed += 8
+    if Settings.WalkSpeed > 80 then Settings.WalkSpeed = 24 end
+    if Settings.Speed and Humanoid then Humanoid.WalkSpeed = Settings.WalkSpeed end
+    Notify("SPEED: " .. Settings.WalkSpeed)
+end)
+
+--==================================================
+-- FLY SYSTEM (MOBILE & PC COMPATIBLE)
+--==================================================
+
+local function StopFly()
+    Settings.Fly = false
+    if FlyConnection then FlyConnection:Disconnect(); FlyConnection = nil end
+    if FlyVelocity then FlyVelocity:Destroy(); FlyVelocity = nil end
+    if FlyGyro then FlyGyro:Destroy(); FlyGyro = nil end
+end
+
+local function StartFly()
+    if not Root then return end
+
+    FlyVelocity = Instance.new("BodyVelocity")
+    FlyVelocity.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+    FlyVelocity.Velocity = Vector3.zero
+    FlyVelocity.Parent = Root
+
+    FlyGyro = Instance.new("BodyGyro")
+    FlyGyro.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
+    FlyGyro.P = 10000
+    FlyGyro.Parent = Root
+
+    FlyConnection = RunService.RenderStepped:Connect(function()
+        if not Root or not FlyVelocity or not Humanoid then return end
+        
+        local Cam = workspace.CurrentCamera
+        local Direction = Vector3.zero
+        
+        -- CROSS PLATFORM INPUT (Joystick HP & Keyboard PC)
+        local MoveDir = Humanoid.MoveDirection
+        
+        if MoveDir.Magnitude > 0 then
+            -- Menggunakan MoveDirection (Bekerja di HP & PC)
+            Direction = MoveDir
+        else
+            -- Fallback Keyboard PC (WASD)
+            if UIS:IsKeyDown(Enum.KeyCode.W) then Direction += Cam.CFrame.LookVector end
+            if UIS:IsKeyDown(Enum.KeyCode.S) then Direction -= Cam.CFrame.LookVector end
+            if UIS:IsKeyDown(Enum.KeyCode.A) then Direction -= Cam.CFrame.RightVector end
+            if UIS:IsKeyDown(Enum.KeyCode.D) then Direction += Cam.CFrame.RightVector end
+        end
+
+        -- Vertikal (Spasi/Ctrl untuk PC, atau tombol UI untuk HP)
+        if UIS:IsKeyDown(Enum.KeyCode.Space) or Settings.FlyUp then
+            Direction += Vector3.yAxis
+        end
+        if UIS:IsKeyDown(Enum.KeyCode.LeftControl) or Settings.FlyDown then
+            Direction -= Vector3.yAxis
+        end
+
+        FlyVelocity.Velocity = Direction.Magnitude > 0 and Direction.Unit * Settings.FlySpeed or Vector3.zero
+        FlyGyro.CFrame = Cam.CFrame
+    end)
+end
+
+Toggle("FLY", function(Value)
+    Settings.Fly = Value
+    if Value then StartFly() else StopFly() end
+end)
+
+-- Tombol Khusus HP untuk Terbang Atas/Bawah (Karena HP tidak ada Spasi/Ctrl)
+Section("FLY CONTROLS (MOBILE)")
+Toggle("FLY UP", function(Value) Settings.FlyUp = Value end)
+Toggle("FLY DOWN", function(Value) Settings.FlyDown = Value end)
+
+--==================================================
+-- INVISIBLE
+--==================================================
+
+Toggle("INVISIBLE (LOCAL)", function(Value)
+    Settings.Invisible = Value
+    if not Character then return end
+    for _, Object in ipairs(Character:GetDescendants()) do
+        if Object:IsA("BasePart") then
+            Object.LocalTransparencyModifier = Value and 1 or 0
+        end
+    end
+end)
+
+--==================================================
+-- SERVER NOTIFICATIONS
+--==================================================
+
+if Remote then
+    Remote.OnClientEvent:Connect(function(Action, Message)
+        if Action == "Notification" then
+            Notify(Message)
+        end
+    end)
+end
+
+--==================================================
+-- OPEN / CLOSE & MOBILE TOGGLE
+--==================================================
+
+local OpenBtn = Instance.new("TextButton")
+OpenBtn.Size = UDim2.fromOffset(100, 35)
+OpenBtn.Position = UDim2.new(0, 15, 0.5, -17)
+OpenBtn.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+OpenBtn.Text = "W HUB"
+OpenBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+OpenBtn.Font = Enum.Font.GothamBold
+OpenBtn.TextSize = 13
+OpenBtn.Parent = GUI
+Instance.new("UICorner", OpenBtn).CornerRadius = UDim.new(0, 8)
+
+OpenBtn.MouseButton1Click:Connect(function()
+    Main.Visible = not Main.Visible
+end)
+
+Close.MouseButton1Click:Connect(function()
+    Main.Visible = false
+end)
+
+-- PC Toggle (RightShift)
+UIS.InputBegan:Connect(function(Input, Processed)
+    if not Processed and Input.KeyCode == Enum.KeyCode.RightShift then
+        Main.Visible = not Main.Visible
+    end
+end)
+
+-- MOBILE Toggle (Tap 2 Jari di layar)
+UIS.TouchTap:Connect(function(touchPositions, processed)
+    if #touchPositions == 2 and not processed then
+        Main.Visible = not Main.Visible
+    end
+end)
+
+--==================================================
+-- DRAG PANEL (Touch & Mouse)
+--==================================================
+
+local Dragging = false
+local DragStart, StartPosition
+
+Header.InputBegan:Connect(function(Input)
+    if Input.UserInputType == Enum.UserInputType.MouseButton1 
+    or Input.UserInputType == Enum.UserInputType.Touch then
+        Dragging = true
+        DragStart = Input.Position
+        StartPosition = Main.Position
+        Input.Changed:Connect(function()
+            if Input.UserInputState == Enum.UserInputState.End then
+                Dragging = false
+            end
+        end)
+    end
+end)
+
+UIS.InputChanged:Connect(function(Input)
+    if Dragging and (Input.UserInputType == Enum.UserInputType.MouseMovement 
+    or Input.UserInputType == Enum.UserInputType.Touch) then
+        local Delta = Input.Position - DragStart
+        Main.Position = UDim2.new(
+            StartPosition.X.Scale, StartPosition.X.Offset + Delta.X,
+            StartPosition.Y.Scale, StartPosition.Y.Offset + Delta.Y
+        )
+    end
+end)
+
+--==================================================
+-- RESPAWN CLEANUP
+--==================================================
+
+Player.CharacterAdded:Connect(function()
+    StopFly()
+    task.wait(1)
+    UpdateCharacter()
+    if Settings.Speed and Humanoid then
+        Humanoid.WalkSpeed = Settings.WalkSpeed
+    end
+end)
+
+Notify("WARNETOPIA LOADED | Tap 2x for Menu")
+print("WARNETOPIA HUB SRP V2 (DELTA EDITION) LOADED")
