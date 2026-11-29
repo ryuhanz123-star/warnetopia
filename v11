@@ -1,0 +1,566 @@
+--[[
+WARNETOPIA V11 - SAFE CLIENT INSPECTOR
+Client-visible diagnostics and UI only.
+Does NOT fire/invoke remotes, bypass permissions, automate game actions,
+or grant server-authorized movement/abilities.
+For use only where client inspection is permitted.
+]]
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local StarterGui = game:GetService("StarterGui")
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local old = playerGui:FindFirstChild("WARNETOPIA_V11")
+if old then old:Destroy() end
+
+local connections = {}
+local running = {Work=false, Fishing=false, Reroll=false}
+local scanResults = {}
+local mapResults = {}
+local destroyed = false
+
+local function track(conn)
+    table.insert(connections, conn)
+    return conn
+end
+
+local function notify(message)
+    pcall(function()
+        StarterGui:SetCore("SendNotification", {
+            Title = "WARNETOPIA V11",
+            Text = tostring(message),
+            Duration = 3
+        })
+    end)
+end
+
+local Theme = {
+    Background = Color3.fromRGB(17,17,20),
+    Panel = Color3.fromRGB(29,29,34),
+    Item = Color3.fromRGB(43,43,49),
+    Red = Color3.fromRGB(190,35,40),
+    White = Color3.fromRGB(245,245,245),
+    Gray = Color3.fromRGB(165,165,170),
+    Green = Color3.fromRGB(80,190,120)
+}
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "WARNETOPIA_V11"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = playerGui
+
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.Size = UDim2.fromOffset(650,455)
+main.Position = UDim2.new(0.5,-325,0.5,-227)
+main.BackgroundColor3 = Theme.Background
+main.BorderSizePixel = 0
+main.Parent = gui
+Instance.new("UICorner",main).CornerRadius = UDim.new(0,12)
+local stroke = Instance.new("UIStroke",main)
+stroke.Color = Theme.Red
+stroke.Thickness = 1.5
+
+local header = Instance.new("Frame")
+header.Size = UDim2.new(1,0,0,48)
+header.BackgroundColor3 = Theme.Panel
+header.BorderSizePixel = 0
+header.Parent = main
+Instance.new("UICorner",header).CornerRadius = UDim.new(0,12)
+
+local title = Instance.new("TextLabel")
+title.BackgroundTransparency = 1
+title.Position = UDim2.fromOffset(15,0)
+title.Size = UDim2.new(1,-110,1,0)
+title.Font = Enum.Font.GothamBold
+title.Text = "WARNETOPIA V11  |  CLIENT INSPECTOR"
+title.TextColor3 = Theme.White
+title.TextSize = 16
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = header
+
+local close = Instance.new("TextButton")
+close.Size = UDim2.fromOffset(34,30)
+close.Position = UDim2.new(1,-43,0,9)
+close.BackgroundColor3 = Theme.Red
+close.Text = "X"
+close.TextColor3 = Theme.White
+close.Font = Enum.Font.GothamBold
+close.TextSize = 13
+close.Parent = header
+Instance.new("UICorner",close).CornerRadius = UDim.new(0,6)
+
+local sidebar = Instance.new("Frame")
+sidebar.Position = UDim2.fromOffset(10,58)
+sidebar.Size = UDim2.fromOffset(142,387)
+sidebar.BackgroundColor3 = Theme.Panel
+sidebar.BorderSizePixel = 0
+sidebar.Parent = main
+Instance.new("UICorner",sidebar).CornerRadius = UDim.new(0,8)
+local sidebarLayout = Instance.new("UIListLayout")
+sidebarLayout.Padding = UDim.new(0,7)
+sidebarLayout.SortOrder = Enum.SortOrder.LayoutOrder
+sidebarLayout.Parent = sidebar
+local sidebarPadding = Instance.new("UIPadding")
+sidebarPadding.PaddingTop = UDim.new(0,8)
+sidebarPadding.PaddingLeft = UDim.new(0,7)
+sidebarPadding.PaddingRight = UDim.new(0,7)
+sidebarPadding.Parent = sidebar
+
+local content = Instance.new("Frame")
+content.Position = UDim2.fromOffset(162,58)
+content.Size = UDim2.new(1,-172,1,-68)
+content.BackgroundColor3 = Theme.Panel
+content.BorderSizePixel = 0
+content.Parent = main
+Instance.new("UICorner",content).CornerRadius = UDim.new(0,8)
+
+local pages = {}
+local function makePage(name)
+    local page = Instance.new("ScrollingFrame")
+    page.Name = name
+    page.Size = UDim2.new(1,0,1,0)
+    page.BackgroundTransparency = 1
+    page.BorderSizePixel = 0
+    page.ScrollBarThickness = 4
+    page.ScrollBarImageColor3 = Theme.Red
+    page.CanvasSize = UDim2.new()
+    page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    page.Visible = false
+    page.Parent = content
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0,7)
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Parent = page
+    local pad = Instance.new("UIPadding")
+    pad.PaddingTop = UDim.new(0,10)
+    pad.PaddingBottom = UDim.new(0,10)
+    pad.PaddingLeft = UDim.new(0,10)
+    pad.PaddingRight = UDim.new(0,10)
+    pad.Parent = page
+    pages[name] = page
+    return page
+end
+
+local function showPage(name)
+    for key,page in pairs(pages) do page.Visible = key == name end
+end
+
+local function label(parent,text,height,color)
+    local obj = Instance.new("TextLabel")
+    obj.Size = UDim2.new(1,0,0,height or 25)
+    obj.BackgroundTransparency = 1
+    obj.Font = Enum.Font.Gotham
+    obj.Text = text
+    obj.TextColor3 = color or Theme.White
+    obj.TextSize = 12
+    obj.TextWrapped = true
+    obj.TextXAlignment = Enum.TextXAlignment.Left
+    obj.Parent = parent
+    return obj
+end
+
+local function button(parent,text,callback)
+    local obj = Instance.new("TextButton")
+    obj.Size = UDim2.new(1,0,0,32)
+    obj.BackgroundColor3 = Theme.Item
+    obj.BorderSizePixel = 0
+    obj.Text = text
+    obj.TextColor3 = Theme.White
+    obj.Font = Enum.Font.GothamBold
+    obj.TextSize = 11
+    obj.AutoButtonColor = true
+    obj.Parent = parent
+    Instance.new("UICorner",obj).CornerRadius = UDim.new(0,6)
+    track(obj.MouseButton1Click:Connect(function()
+        if not destroyed then
+            local ok,err = pcall(callback)
+            if not ok then notify("UI error: "..tostring(err)) end
+        end
+    end))
+    return obj
+end
+
+local function input(parent,placeholder,default)
+    local obj = Instance.new("TextBox")
+    obj.Size = UDim2.new(1,0,0,32)
+    obj.BackgroundColor3 = Theme.Item
+    obj.BorderSizePixel = 0
+    obj.PlaceholderText = placeholder
+    obj.PlaceholderColor3 = Theme.Gray
+    obj.Text = default or ""
+    obj.TextColor3 = Theme.White
+    obj.Font = Enum.Font.Gotham
+    obj.TextSize = 11
+    obj.ClearTextOnFocus = false
+    obj.Parent = parent
+    Instance.new("UICorner",obj).CornerRadius = UDim.new(0,6)
+    return obj
+end
+
+local function outputBox(parent,height)
+    local box = Instance.new("TextBox")
+    box.Size = UDim2.new(1,0,0,height)
+    box.BackgroundColor3 = Color3.fromRGB(23,23,27)
+    box.BorderSizePixel = 0
+    box.TextColor3 = Theme.White
+    box.PlaceholderText = "Results appear here..."
+    box.PlaceholderColor3 = Theme.Gray
+    box.Font = Enum.Font.Code
+    box.TextSize = 10
+    box.TextXAlignment = Enum.TextXAlignment.Left
+    box.TextYAlignment = Enum.TextYAlignment.Top
+    box.TextWrapped = false
+    box.ClearTextOnFocus = false
+    box.MultiLine = true
+    box.TextEditable = true
+    box.Parent = parent
+    Instance.new("UICorner",box).CornerRadius = UDim.new(0,6)
+    return box
+end
+
+local navNames = {"HOME","MOVEMENT","AUTO WORK","FISHING","CUSTOM REROLL","GIFT MANAGER","SCANNER","MAP EXPLORER","SETTINGS"}
+for i,name in ipairs(navNames) do
+    button(sidebar,name,function() showPage(name) end).LayoutOrder = i
+end
+
+-- HOME
+local home = makePage("HOME")
+label(home,"WELCOME TO WARNETOPIA V11",28)
+label(home,"Player: "..player.Name.."  |  UserId: "..player.UserId,24)
+label(home,"PlaceId: "..game.PlaceId,24)
+label(home,"JobId: "..game.JobId,24)
+label(home,"Purpose: client-visible diagnostics and local monitoring.",38,Theme.Green)
+label(home,"This tool cannot inspect server scripts or reveal remote argument schemas.",42,Theme.Gray)
+label(home,"Remote names and paths are observations only. No remote is fired or invoked.",42,Theme.Gray)
+
+-- MOVEMENT
+local movement = makePage("MOVEMENT")
+label(movement,"MOVEMENT DIAGNOSTICS",26)
+local moveStatus = label(movement,"Character status: waiting...",28,Theme.Green)
+local function updateMovement()
+    local char = player.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if hum and root then
+        moveStatus.Text = string.format(
+            "Character: READY | Health: %.0f | WalkSpeed: %.1f | State: %s",
+            hum.Health, hum.WalkSpeed, tostring(hum:GetState())
+        )
+    else
+        moveStatus.Text = "Character status: character or HumanoidRootPart unavailable"
+    end
+end
+button(movement,"REFRESH MOVEMENT STATUS",updateMovement)
+button(movement,"RESET CHARACTER DIAGNOSTICS",function()
+    updateMovement()
+    notify("Diagnostics refreshed. No movement properties were changed.")
+end)
+label(movement,"Fly / Speed are not forced here. In another creator's game, server validation controls movement and unauthorized movement changes are not supported.",65,Theme.Gray)
+
+-- MONITOR PAGES
+local work = makePage("AUTO WORK")
+label(work,"WORK / JOB MONITOR",26)
+local workStatus = label(work,"MONITOR: OFF",25,Theme.Gray)
+local workHint = label(work,"This monitor reports character availability only; it does not submit work or trigger game remotes.",42,Theme.Gray)
+button(work,"START WORK MONITOR",function()
+    running.Work = true
+    workStatus.Text = "MONITOR: ON | waiting for character state"
+    workStatus.TextColor3 = Theme.Green
+end)
+button(work,"STOP WORK MONITOR",function()
+    running.Work = false
+    workStatus.Text = "MONITOR: OFF"
+    workStatus.TextColor3 = Theme.Gray
+end)
+
+local fishing = makePage("FISHING")
+label(fishing,"FISHING STATUS MONITOR",26)
+local fishStatus = label(fishing,"MONITOR: OFF",25,Theme.Gray)
+label(fishing,"No automatic cast, catch, sell, or remote invocation is performed.",38,Theme.Gray)
+button(fishing,"START FISHING MONITOR",function()
+    running.Fishing = true
+    fishStatus.Text = "MONITOR: ON | character state tracking"
+    fishStatus.TextColor3 = Theme.Green
+end)
+button(fishing,"STOP FISHING MONITOR",function()
+    running.Fishing = false
+    fishStatus.Text = "MONITOR: OFF"
+    fishStatus.TextColor3 = Theme.Gray
+end)
+
+-- REROLL CONFIG
+local reroll = makePage("CUSTOM REROLL")
+label(reroll,"REROLL CONFIGURATION / NOTES",26)
+local targetInput = input(reroll,"Target item or rarity","")
+local attemptsInput = input(reroll,"Maximum attempts (1-10000)","100")
+local delayInput = input(reroll,"Reminder interval seconds (1-60)","2")
+local rerollStatus = label(reroll,"CONFIG: NOT SAVED",25,Theme.Gray)
+local savedConfig = {}
+button(reroll,"SAVE CONFIGURATION",function()
+    local attempts = math.clamp(tonumber(attemptsInput.Text) or 100,1,10000)
+    local delay = math.clamp(tonumber(delayInput.Text) or 2,1,60)
+    savedConfig = {Target=targetInput.Text,Attempts=attempts,Interval=delay}
+    rerollStatus.Text = "SAVED | Target: "..(savedConfig.Target ~= "" and savedConfig.Target or "(none)")..
+        " | Attempts: "..attempts.." | Interval: "..delay.."s"
+end)
+button(reroll,"START REMINDER MONITOR",function()
+    if not savedConfig.Target or savedConfig.Target == "" then
+        rerollStatus.Text = "Enter a target and save first."
+        return
+    end
+    running.Reroll = true
+    rerollStatus.Text = "REMINDER MONITOR ON | "..savedConfig.Target
+    rerollStatus.TextColor3 = Theme.Green
+end)
+button(reroll,"STOP REMINDER MONITOR",function()
+    running.Reroll = false
+    rerollStatus.Text = "REMINDER MONITOR OFF"
+    rerollStatus.TextColor3 = Theme.Gray
+end)
+label(reroll,"This is a local checklist/reminder. It does not perform rerolls or spend currency.",40,Theme.Gray)
+
+-- GIFT VALIDATION
+local gift = makePage("GIFT MANAGER")
+label(gift,"GIFT DETAILS VALIDATOR",26)
+local recipientInput = input(gift,"Recipient username","")
+local itemInput = input(gift,"Item name / product identifier","")
+local giftStatus = label(gift,"STATUS: NOT VALIDATED",26,Theme.Gray)
+button(gift,"VALIDATE RECIPIENT",function()
+    local name = recipientInput.Text
+    if name == "" or itemInput.Text == "" then
+        giftStatus.Text = "Enter both recipient and item."
+        return
+    end
+    local found
+    for _,p in ipairs(Players:GetPlayers()) do
+        if string.lower(p.Name) == string.lower(name) then found = p break end
+    end
+    if found then
+        giftStatus.Text = "PLAYER FOUND: "..found.Name.." | Item: "..itemInput.Text
+        giftStatus.TextColor3 = Theme.Green
+    else
+        giftStatus.Text = "PLAYER NOT IN THIS SERVER. Check spelling."
+        giftStatus.TextColor3 = Theme.Gray
+    end
+end)
+label(gift,"Gift checkout / transfer must use the game's official UI and authorized server flow. This page does not send gifts.",48,Theme.Gray)
+
+-- SCANNER
+local scanner = makePage("SCANNER")
+label(scanner,"CLIENT-VISIBLE REMOTE INSPECTOR",26)
+local searchInput = input(scanner,"Filter by remote name or full path","")
+local scanStatus = label(scanner,"Found: 0",24,Theme.Green)
+local scanOutput = outputBox(scanner,220)
+local function scanRemotes()
+    table.clear(scanResults)
+    local ok,descendants = pcall(function() return game:GetDescendants() end)
+    if not ok then error("Cannot enumerate descendants: "..tostring(descendants)) end
+    for _,obj in ipairs(descendants) do
+        if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") or obj.ClassName == "UnreliableRemoteEvent" then
+            table.insert(scanResults,{
+                Class=obj.ClassName,
+                Name=obj.Name,
+                Path=obj:GetFullName()
+            })
+        end
+    end
+    scanStatus.Text = "Found: "..#scanResults.." client-visible remote instance(s)"
+end
+local function renderRemotes()
+    local query = string.lower(searchInput.Text)
+    local lines = {}
+    for _,entry in ipairs(scanResults) do
+        local full = "["..entry.Class.."] "..entry.Path
+        if query == "" or string.find(string.lower(full),query,1,true) then
+            table.insert(lines,full)
+        end
+    end
+    scanOutput.Text = #lines > 0 and table.concat(lines,"\n") or "No matching client-visible remotes."
+    scanStatus.Text = "Showing: "..#lines.." / scanned: "..#scanResults
+end
+button(scanner,"SCAN ALL VISIBLE REMOTES",function()
+    scanRemotes()
+    renderRemotes()
+end)
+button(scanner,"APPLY FILTER",renderRemotes)
+button(scanner,"COPY SCAN RESULTS",function()
+    local lines = {}
+    for _,entry in ipairs(scanResults) do
+        local full = "["..entry.Class.."] "..entry.Path
+        local q = string.lower(searchInput.Text)
+        if q == "" or string.find(string.lower(full),q,1,true) then
+            table.insert(lines,full)
+        end
+    end
+    local data = table.concat(lines,"\n")
+    if typeof(setclipboard) == "function" then
+        local ok = pcall(setclipboard,data)
+        if ok then notify("Filtered scan results copied.") else notify("Clipboard API unavailable.") end
+    else
+        scanOutput.Text = data
+        notify("Clipboard unavailable; results remain in the output box.")
+    end
+end)
+label(scanner,"Limits: only instances replicated/visible to this client are listed. Server-only scripts, handlers, validation logic, and argument schemas are not exposed.",52,Theme.Gray)
+
+-- MAP EXPLORER
+local map = makePage("MAP EXPLORER")
+label(map,"INSTANCE / SERVICE EXPLORER",26)
+local mapQuery = input(map,"Filter by name or path (blank = all)","")
+local serviceInput = input(map,"Services: Workspace,ReplicatedStorage,StarterGui,Lighting","Workspace,ReplicatedStorage,StarterGui,Lighting")
+local mapStatus = label(map,"Not scanned",24,Theme.Green)
+local mapOutput = outputBox(map,220)
+local function scanMap()
+    table.clear(mapResults)
+    local services = {}
+    for token in string.gmatch(serviceInput.Text,"[^,]+") do
+        local name = string.gsub(token,"^%s*(.-)%s*$","%1")
+        local ok,service = pcall(function() return game:GetService(name) end)
+        if ok and service then table.insert(services,service) end
+    end
+    local seen = {}
+    for _,service in ipairs(services) do
+        local ok,desc = pcall(function() return service:GetDescendants() end)
+        if ok then
+            table.insert(mapResults,service:GetFullName().." ["..service.ClassName.."]")
+            for _,obj in ipairs(desc) do
+                if not seen[obj] then
+                    seen[obj] = true
+                    table.insert(mapResults,obj:GetFullName().." ["..obj.ClassName.."]")
+                end
+            end
+        end
+    end
+    mapStatus.Text = "Collected "..#mapResults.." visible instance paths"
+    local query = string.lower(mapQuery.Text)
+    local lines = {}
+    for _,line in ipairs(mapResults) do
+        if query == "" or string.find(string.lower(line),query,1,true) then
+            table.insert(lines,line)
+        end
+    end
+    mapOutput.Text = #lines > 0 and table.concat(lines,"\n") or "No matching instances."
+    mapStatus.Text = "Showing "..#lines.." / collected "..#mapResults
+end
+button(map,"SCAN SELECTED SERVICES",scanMap)
+button(map,"FILTER CURRENT RESULTS",function()
+    local query = string.lower(mapQuery.Text)
+    local lines = {}
+    for _,line in ipairs(mapResults) do
+        if query == "" or string.find(string.lower(line),query,1,true) then
+            table.insert(lines,line)
+        end
+    end
+    mapOutput.Text = #lines > 0 and table.concat(lines,"\n") or "No matching instances."
+    mapStatus.Text = "Showing "..#lines.." / collected "..#mapResults
+end)
+button(map,"COPY MAP RESULTS",function()
+    local query = string.lower(mapQuery.Text)
+    local lines = {}
+    for _,line in ipairs(mapResults) do
+        if query == "" or string.find(string.lower(line),query,1,true) then table.insert(lines,line) end
+    end
+    local data = table.concat(lines,"\n")
+    if typeof(setclipboard) == "function" then
+        local ok = pcall(setclipboard,data)
+        if ok then notify("Map results copied.") else notify("Clipboard API unavailable.") end
+    else
+        mapOutput.Text = data
+        notify("Clipboard unavailable; use the output box.")
+    end
+end)
+label(map,"Only replicated/client-visible objects are available. This does not reveal hidden server hierarchy or server scripts.",42,Theme.Gray)
+
+-- SETTINGS
+local settings = makePage("SETTINGS")
+label(settings,"GENERAL SETTINGS",26)
+local settingsStatus = label(settings,"All monitors stopped.",24,Theme.Gray)
+button(settings,"STOP ALL MONITORS",function()
+    running.Work = false
+    running.Fishing = false
+    running.Reroll = false
+    workStatus.Text = "MONITOR: OFF"
+    fishStatus.Text = "MONITOR: OFF"
+    rerollStatus.Text = "REMINDER MONITOR OFF"
+    settingsStatus.Text = "All monitors stopped."
+end)
+button(settings,"HIDE / SHOW WINDOW",function()
+    main.Visible = not main.Visible
+end)
+button(settings,"DESTROY WARNETOPIA",function()
+    destroyed = true
+    running.Work = false
+    running.Fishing = false
+    running.Reroll = false
+    for _,conn in ipairs(connections) do pcall(function() conn:Disconnect() end) end
+    table.clear(connections)
+    gui:Destroy()
+end)
+label(settings,"RightShift toggles the window. Destroy disconnects all tracked UI/input connections.",40,Theme.Gray)
+
+-- Dragging
+do
+    local dragging = false
+    local dragStart, startPosition
+    track(header.InputBegan:Connect(function(inputObject)
+        if inputObject.UserInputType == Enum.UserInputType.MouseButton1 or inputObject.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = inputObject.Position
+            startPosition = main.Position
+        end
+    end))
+    track(UIS.InputChanged:Connect(function(inputObject)
+        if dragging and (inputObject.UserInputType == Enum.UserInputType.MouseMovement or inputObject.UserInputType == Enum.UserInputType.Touch) then
+            local delta = inputObject.Position - dragStart
+            main.Position = UDim2.new(startPosition.X.Scale,startPosition.X.Offset+delta.X,
+                startPosition.Y.Scale,startPosition.Y.Offset+delta.Y)
+        end
+    end))
+    track(UIS.InputEnded:Connect(function(inputObject)
+        if inputObject.UserInputType == Enum.UserInputType.MouseButton1 or inputObject.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end))
+end
+
+track(UIS.InputBegan:Connect(function(inputObject,processed)
+    if not processed and inputObject.KeyCode == Enum.KeyCode.RightShift and not destroyed then
+        main.Visible = not main.Visible
+    end
+end))
+track(close.MouseButton1Click:Connect(function()
+    destroyed = true
+    for _,conn in ipairs(connections) do pcall(function() conn:Disconnect() end) end
+    table.clear(connections)
+    gui:Destroy()
+end))
+
+track(RunService.Heartbeat:Connect(function()
+    if destroyed then return end
+    if running.Work or running.Fishing then
+        local char = player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local state = hum and hum:GetState().Name or "NoCharacter"
+        if running.Work then workStatus.Text = "MONITOR: ON | Character state: "..state end
+        if running.Fishing then fishStatus.Text = "MONITOR: ON | Character state: "..state end
+    end
+    if running.Reroll and savedConfig.Target then
+        rerollStatus.Text = "REMINDER ACTIVE | Target: "..savedConfig.Target
+    end
+end))
+
+track(player.CharacterAdded:Connect(function()
+    task.wait(0.5)
+    if not destroyed then updateMovement() end
+end))
+
+scanRemotes()
+showPage("HOME")
+updateMovement()
+print("WARNETOPIA V11 SAFE CLIENT INSPECTOR LOADED")
+notify("Warnetopia V11 loaded. RightShift toggles the window.")
