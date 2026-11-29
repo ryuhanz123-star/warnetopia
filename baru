@@ -1,0 +1,109 @@
+
+--[[
+    WARNETOPIA DELTA EDITION
+    Client-side UI
+    Version: 1.0.0
+]]
+
+local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
+
+local Player = Players.LocalPlayer
+local PlayerGui = Player:WaitForChild("PlayerGui")
+
+-- Cleanup UI lama
+local old = PlayerGui:FindFirstChild("WarnetopiaDelta")
+if old then
+    old:Destroy()
+end
+
+-- State
+local AutoFishing = false
+local AutoWork = false
+
+-- GUI
+local Gui = Instance.new("ScreenGui")
+Gui.Name = "WarnetopiaDelta"
+Gui.ResetOnSpawn = false
+Gui.Parent = PlayerGui
+
+local Panel = Instance.new("Frame")
+Panel.Size = UDim2.fromOffset(260, 230)
+Panel.Position = UDim2.new(0, 20, 0.5, -115)
+Panel.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+Panel.BorderSizePixel = 0
+Panel.Parent = Gui
+
+local Corner = Instance.new("UICorner")
+Corner.CornerRadius = UDim.new(0, 10)
+Corner.Parent = Panel
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, 0, 0, 40)
+Title.BackgroundTransparency = 1
+Title.Text = "WARNETOPIA | DELTA"
+Title.TextColor3 = Color3.fromRGB(0, 255, 130)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 16
+Title.Parent = Panel
+
+local function CreateButton(name, y, callback)
+    local Button = Instance.new("TextButton")
+    Button.Size = UDim2.new(1, -20, 0, 38)
+    Button.Position = UDim2.fromOffset(10, y)
+    Button.BackgroundColor3 = Color3.fromRGB(45, 45, 50)
+    Button.TextColor3 = Color3.new(1, 1, 1)
+    Button.Font = Enum.Font.GothamBold
+    Button.TextSize = 13
+    Button.Text = name
+    Button.Parent = Panel
+
+    Instance.new("UICorner", Button).CornerRadius =
+        UDim.new(0, 7)
+
+    Button.MouseButton1Click:Connect(function()
+        callback(Button)
+    end)
+
+    return Button
+end
+
+CreateButton("🎣 Auto Fishing: OFF", 50, function(Button)
+    AutoFishing = not AutoFishing
+    Button.Text = "🎣 Auto Fishing: " ..
+        (AutoFishing and "ON" or "OFF")
+
+    Button.BackgroundColor3 = AutoFishing
+        and Color3.fromRGB(0, 130, 70)
+        or Color3.fromRGB(45, 45, 50)
+end)
+
+CreateButton("💼 Auto Work: OFF", 96, function(Button)
+    AutoWork = not AutoWork
+    Button.Text = "💼 Auto Work: " ..
+        (AutoWork and "ON" or "OFF")
+
+    Button.BackgroundColor3 = AutoWork
+        and Color3.fromRGB(0, 130, 70)
+        or Color3.fromRGB(45, 45, 50)
+end)
+
+CreateButton("📋 Copy Player Information", 142, function()
+    local Info = {
+        Player = Player.Name,
+        UserId = Player.UserId,
+        DisplayName = Player.DisplayName
+    }
+
+    if setclipboard then
+        setclipboard(HttpService:JSONEncode(Info))
+    end
+end)
+
+CreateButton("❌ Close UI", 188, function()
+    AutoFishing = false
+    AutoWork = false
+    Gui:Destroy()
+end)
+
+print("[Warnetopia] Delta Edition loaded.")
