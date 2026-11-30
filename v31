@@ -1,0 +1,794 @@
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+------------------------------------------------------------------
+-- KONFIGURASI
+------------------------------------------------------------------
+local CONFIG = {
+	WorkInterval = 0.4,
+	FishNextDelay = 0.45,
+	CastHoldTime = 0.72,      -- durasi tahan klik saat melempar kail
+	FallbackMaxFish = 20,
+}
+
+local state = {
+	Work = false,
+	Fish = false,
+	AutoSellFull = true,
+}
+
+local sellFilter = {
+	Common = true,
+	Uncommon = true,
+	Rare = true,
+	Epic = true,
+	Legendary = true,
+	Mythic = false, -- DILARANG dijual (Mytk)
+	Secret = false, -- DILARANG dijual (Sicrit)
+}
+
+local savedNpcRodCFrame = nil
+local savedDockCFrame = nil
+local isSellingBusy = false
+local isCastingNow = false
+local lastCastTime = 0
+local lastRodTime = 0
+
+------------------------------------------------------------------
+-- HELPER KLIK / TAHAN TANPA MENGGERAKKAN CURSOR MOUSE
+------------------------------------------------------------------
+local function pulseClickWithoutMoving(x, y, holdSec)
+	local dur = holdSec or 0.02
+	if mouse1press and mouse1release then
+		pcall(mouse1press)
+		task.wait(dur)
+		pcall(mouse1release)
+	else
+		local px = x or 500
+		local py = y or 300
+		pcall(function()
+			VirtualInputManager:SendMouseButtonEvent(px, py, 0, true, game, 1)
+			task.wait(dur)
+			VirtualInputManager:SendMouseButtonEvent(px, py, 0, false, game, 1)
+		end)
+	end
+end
+
+local function triggerGuiTargetNoMove(guiObj)
+	if not guiObj or not guiObj:IsA("GuiObject") then
+		return
+	end
+	if firesignal then
+		for _, sig in ipairs({ "MouseButton1Down", "MouseButton1Click", "Activated", "MouseButton1Up" }) do
+			if guiObj[sig] then
+				pcall(firesignal, guiObj[sig])
+			end
+		end
+	end
+	local pos = guiObj.AbsolutePosition
+	local size = guiObj.AbsoluteSize
+	local cx = pos.X + (size.X * 0.5)
+	local cy = pos.Y + (size.Y * 0.5) + 36
+	if cx > 0 and cy > 0 then
+		pulseClickWithoutMoving(cx, cy, 0.02)
+	end
+end
+
+local function getAllText(obj)
+	local t = obj.Name:lower()
+	if obj:IsA("TextLabel") or obj:IsA("TextButton") then
+		t = t .. " " .. obj.Text:lower()
+	end
+	for _, d in ipairs(obj:GetDescendants()) do
+		if d:IsA("TextLabel") or d:IsA("TextButton") then
+			t = t .. " " .. d.Text:lower()
+		end
+	end
+	return t
+end
+
+------------------------------------------------------------------
+-- HELPER TELEPORT & PROMPT
+------------------------------------------------------------------
+local function getTargetPosition(targetObj)
+	if not targetObj then
+		return nil
+	end
+	if targetObj:IsA("ProximityPrompt") then
+		local p = targetObj.Parent
+		if p and p:IsA("Attachment") then
+			return p.WorldPosition
+		elseif p and p:IsA("BasePart") then
+			return p.Position
+		elseif p and p:IsA("Model") then
+			return p:GetPivot().Position
+		end
+	elseif targetObj:IsA("Model") then
+		return targetObj:GetPivot().Position
+	elseif targetObj:IsA("BasePart") then
+		return targetObj.Position
+	elseif targetObj:IsA("Attachment") then
+		return targetObj.WorldPosition
+	end
+	return nil
+end
+
+local function forceTeleportCFrame(targetCF)
+	local char = player.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hrp or not targetCF then
+		return false
+	end
+
+	if hum and hum.Sit then
+		hum.Sit = false
+	end
+
+	pcall(function()
+		player:RequestStreamAroundAsync(targetCF.Position)
+	end)
+
+	hrp.AssemblyLinearVelocity = Vector3.zero
+	hrp.AssemblyAngularVelocity = Vector3.zero
+	hrp.CFrame = targetCF
+	task.wait(0.25)
+	return true
+end
+
+local function forceTeleportTo(targetObj, offsetVec)
+	local pos = getTargetPosition(targetObj)
+	if not pos then
+		return false
+	end
+	local destPos = pos + (offsetVec or Vector3.new(0, 3, -3))
+	return forceTeleportCFrame(CFrame.lookAt(destPos, Vector3.new(pos.X, pos.Y, pos.Z)))
+end
+
+local function triggerPrompt(targetObj)
+	if not targetObj then
+		return false
+	end
+
+	forceTeleportTo(targetObj, Vector3.new(0, 3, -3))
+
+	local prompt = targetObj:IsA("ProximityPrompt")
+		and targetObj
+		or targetObj:FindFirstChildWhichIsA("ProximityPrompt", true)
+
+	if prompt then
+		prompt.Enabled = true
+		prompt.MaxActivationDistance = 50
+		if fireproximityprompt then
+			pcall(fireproximityprompt, prompt)
+		end
+		pcall(function()
+			prompt:InputHoldBegin()
+			task.wait(math.max(prompt.HoldDuration, 0.05) + 0.05)
+			prompt:InputHoldEnd()
+		end)
+		return true
+	end
+	return false
+end
+
+local function findPromptByKeywords(keywords)
+	for _, desc in ipairs(workspace:GetDescendants()) do
+		if desc:IsA("ProximityPrompt") then
+			local parentName = desc.Parent and desc.Parent.Name or ""
+			local modelName = (desc.Parent and desc.Parent.Parent) and desc.Parent.Parent.Name or ""
+			local fullInfo = (desc.Name .. " " .. desc.ActionText .. " " .. desc.ObjectText .. " " .. parentName .. " " .. modelName):lower()
+
+			for _, kw in ipairs(keywords) do
+				if fullInfo:find(kw) then
+					return desc
+				end
+			end
+		end
+	end
+	return nil
+end
+
+------------------------------------------------------------------
+-- CACHE LOKASI FISHING SAAT AREA TER-LOAD
+------------------------------------------------------------------
+local function scanAndCacheFishingSpots()
+	local fishingFolder = workspace:FindFirstChild("Fishing")
+	if fishingFolder then
+		local npcRod = fishingFolder:FindFirstChild("NPCRod", true)
+			or findPromptByKeywords({ "npcrod", "ambil joran", "joran", "pancing", "rod" })
+		if npcRod then
+			local pos = getTargetPosition(npcRod)
+			if pos then
+				savedNpcRodCFrame = CFrame.new(pos + Vector3.new(0, 3, -3))
+				if not savedDockCFrame then
+					savedDockCFrame = savedNpcRodCFrame * CFrame.new(0, 0, -14)
+				end
+			end
+		end
+	end
+end
+
+task.spawn(function()
+	while true do
+		if not savedNpcRodCFrame then
+			pcall(scanAndCacheFishingSpots)
+		end
+		task.wait(2)
+	end
+end)
+
+------------------------------------------------------------------
+-- 1. AUTO KERJA / JOB
+------------------------------------------------------------------
+local function runAutoWork()
+	local deliveryFolder = workspace:FindFirstChild("DeliveryNPCs")
+	local hasCustomer = false
+
+	if deliveryFolder then
+		for _, npc in ipairs(deliveryFolder:GetChildren()) do
+			local p = npc:FindFirstChildWhichIsA("ProximityPrompt", true)
+			if p and p.Enabled then
+				hasCustomer = true
+				break
+			end
+		end
+	end
+
+	if not hasCustomer then
+		local storeFB = workspace:FindFirstChild("StoreFB")
+		local storePrompt = (storeFB and storeFB:FindFirstChildWhichIsA("ProximityPrompt", true))
+			or findPromptByKeywords({ "storefb", "berinteraksi", "pesanan", "order" })
+
+		if storePrompt then
+			triggerPrompt(storePrompt)
+			task.wait(0.3)
+
+			local autoGui = playerGui:FindFirstChild("AutoGui")
+			local photoGui = playerGui:FindFirstChild("PhotoBoothOverlay")
+			for _, g in ipairs(playerGui:GetDescendants()) do
+				if (g:IsA("TextButton") or g:IsA("ImageButton")) and g.Visible then
+					if not (autoGui and g:IsDescendantOf(autoGui))
+						and not (photoGui and g:IsDescendantOf(photoGui)) then
+						if getAllText(g):find("antar") then
+							triggerGuiTargetNoMove(g)
+							task.wait(0.12)
+						end
+					end
+				end
+			end
+		end
+	end
+
+	if deliveryFolder then
+		for _, npc in ipairs(deliveryFolder:GetChildren()) do
+			if not state.Work then
+				break
+			end
+			local p = npc:FindFirstChildWhichIsA("ProximityPrompt", true)
+			if p and p.Enabled then
+				triggerPrompt(npc)
+				task.wait(0.25)
+			end
+		end
+	end
+end
+
+------------------------------------------------------------------
+-- 2. FILTER & AUTO SELL (PROTEKSI MYTHIC & SECRET)
+------------------------------------------------------------------
+local function isProtectedFish(textLower)
+	if not sellFilter.Secret and (textLower:find("secret") or textLower:find("sicrit")) then
+		return true
+	end
+	if not sellFilter.Mythic and (textLower:find("mythic") or textLower:find("mytk") or textLower:find("mitik")) then
+		return true
+	end
+	if textLower:find("legendary") or textLower:find("legend") then
+		return not sellFilter.Legendary
+	end
+	if textLower:find("epic") then
+		return not sellFilter.Epic
+	end
+	if textLower:find("rare") then
+		return not sellFilter.Rare
+	end
+	if textLower:find("uncommon") then
+		return not sellFilter.Uncommon
+	end
+	if textLower:find("common") then
+		return not sellFilter.Common
+	end
+	return false
+end
+
+local function isFishFull()
+	for _, obj in ipairs(playerGui:GetDescendants()) do
+		if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and obj.Visible then
+			local txt = obj.Text:lower()
+			if (txt:find("penuh") or txt:find("full")) and (txt:find("ikan") or txt:find("fish") or obj:GetFullName():lower():find("fish")) then
+				return true
+			end
+			local cur, max = txt:match("(%d+)%s*/%s*(%d+)")
+			if cur and max then
+				local c, m = tonumber(cur), tonumber(max)
+				if c and m and m > 0 and c >= m then
+					local fn = obj:GetFullName():lower()
+					if fn:find("fish") or fn:find("inv") or txt:find("ikan") then
+						return true
+					end
+				end
+			end
+		end
+	end
+
+	local bp = player:FindFirstChild("Backpack")
+	if bp then
+		local count = 0
+		for _, item in ipairs(bp:GetChildren()) do
+			local n = item.Name:lower()
+			if n:find("fish") or n:find("ikan") or item:GetAttribute("Rarity") then
+				count += 1
+			end
+		end
+		if count >= CONFIG.FallbackMaxFish then
+			return true
+		end
+	end
+	return false
+end
+
+local function sellFishSelective()
+	if isSellingBusy then
+		return
+	end
+	isSellingBusy = true
+
+	pcall(function()
+		local sellPrompt = findPromptByKeywords({ "jual ikan", "sell fish", "pengepul", "npcsell", "jual" })
+		if sellPrompt then
+			triggerPrompt(sellPrompt)
+			task.wait(0.45)
+		end
+
+		local autoGui = playerGui:FindFirstChild("AutoGui")
+		for _, g in ipairs(playerGui:GetDescendants()) do
+			if (g:IsA("TextButton") or g:IsA("ImageButton")) and g.Visible then
+				if not (autoGui and g:IsDescendantOf(autoGui)) then
+					local btnTxt = getAllText(g)
+					local cardTxt = g.Parent and getAllText(g.Parent) or btnTxt
+					local isSellAll = btnTxt:find("all") or btnTxt:find("semua")
+					if (btnTxt:find("jual") or btnTxt:find("sell")) and not isSellAll then
+						if not isProtectedFish(cardTxt) then
+							triggerGuiTargetNoMove(g)
+							task.wait(0.15)
+						end
+					end
+				end
+			end
+		end
+
+		if savedDockCFrame then
+			task.wait(0.25)
+			forceTeleportCFrame(savedDockCFrame)
+		end
+	end)
+
+	isSellingBusy = false
+end
+
+------------------------------------------------------------------
+-- 3. AUTO FISHING AFK (CURSOR MOUSE DIAM DI TEMPAT)
+------------------------------------------------------------------
+local function hasRodInHand()
+	local char = player.Character
+	if not char then
+		return false
+	end
+	for _, item in ipairs(char:GetChildren()) do
+		local n = item.Name:lower()
+		if n:find("rod") or n:find("joran") or n:find("pancing") then
+			return true
+		end
+	end
+	for _, obj in ipairs(playerGui:GetDescendants()) do
+		if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and obj.Visible then
+			local txt = obj.Text:lower()
+			if txt:find("simpan joran") or txt:find("tahan klik kiri") or txt:find("menunggu ikan") or txt:find("gulung") or txt:find("tahan! tap") then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function prepareFishing()
+	local char = player.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if not hrp then
+		return false
+	end
+
+	scanAndCacheFishingSpots()
+
+	if not hasRodInHand() then
+		if (os.clock() - lastRodTime) < 1.5 then
+			return false
+		end
+		lastRodTime = os.clock()
+
+		local fishingFolder = workspace:FindFirstChild("Fishing")
+		local rodTarget = (fishingFolder and fishingFolder:FindFirstChild("NPCRod", true))
+			or findPromptByKeywords({ "npcrod", "ambil joran", "joran", "pancing", "rod" })
+
+		if not rodTarget and savedNpcRodCFrame then
+			forceTeleportCFrame(savedNpcRodCFrame)
+			task.wait(0.4)
+			fishingFolder = workspace:FindFirstChild("Fishing")
+			rodTarget = (fishingFolder and fishingFolder:FindFirstChild("NPCRod", true))
+				or findPromptByKeywords({ "npcrod", "ambil joran", "joran", "pancing", "rod" })
+		end
+
+		if rodTarget then
+			triggerPrompt(rodTarget)
+			task.wait(0.6)
+			if hasRodInHand() then
+				if not savedDockCFrame then
+					savedDockCFrame = hrp.CFrame * CFrame.new(0, 0, -14)
+				end
+				forceTeleportCFrame(savedDockCFrame)
+				return true
+			end
+		end
+		return false
+	end
+
+	if savedDockCFrame and (hrp.Position - savedDockCFrame.Position).Magnitude > 15 then
+		forceTeleportCFrame(savedDockCFrame)
+	end
+	return true
+end
+
+local function stepFishingMinigame()
+	if isCastingNow then
+		return
+	end
+
+	local fishGui = playerGui:FindFirstChild("FishingGui")
+	local tapBtn = nil
+	local lemparBtn = nil
+	local isWaiting, isTap, isReel = false, false, false
+
+	if fishGui and fishGui.Enabled then
+		for _, desc in ipairs(fishGui:GetDescendants()) do
+			if desc:IsA("GuiObject") and desc.Visible then
+				local txt = (desc:IsA("TextLabel") or desc:IsA("TextButton")) and desc.Text:lower() or ""
+				local nm = desc.Name:lower()
+
+				if txt:find("gulung") or txt:find("klik berulang") then
+					isReel = true
+				elseif txt:find("tahan! tap") or txt:find("ikan menyambar") then
+					isTap = true
+				elseif txt:find("menunggu ikan") then
+					isWaiting = true
+				end
+
+				if desc:IsA("TextButton") or desc:IsA("ImageButton") then
+					if txt:find("tarik") or txt:find("simpan") then
+						-- Abaikan TARIK & SIMPAN
+					elseif txt == "tap" or txt:find("tap") or nm:find("tap") then
+						tapBtn = desc
+					elseif txt == "lempar" or txt:find("lempar") or nm:find("lempar") then
+						lemparBtn = desc
+					end
+				elseif txt == "tap" then
+					tapBtn = desc.Parent:IsA("GuiObject") and desc.Parent or desc
+				end
+			end
+		end
+	end
+
+	if isReel then
+		pulseClickWithoutMoving(500, 300, 0.015)
+		return
+	end
+
+	if tapBtn or isTap then
+		if tapBtn then
+			triggerGuiTargetNoMove(tapBtn)
+			if tapBtn.Parent and tapBtn.Parent:IsA("GuiObject") then
+				triggerGuiTargetNoMove(tapBtn.Parent)
+			end
+		else
+			pulseClickWithoutMoving(500, 300, 0.02)
+		end
+		return
+	end
+
+	if isWaiting then
+		return
+	end
+
+	if (os.clock() - lastCastTime) > 2.2 then
+		lastCastTime = os.clock()
+		isCastingNow = true
+		task.spawn(function()
+			pcall(function()
+				if lemparBtn and firesignal and lemparBtn.MouseButton1Down then
+					pcall(firesignal, lemparBtn.MouseButton1Down)
+				end
+				pulseClickWithoutMoving(500, 300, CONFIG.CastHoldTime)
+				if lemparBtn and firesignal then
+					if lemparBtn.MouseButton1Up then
+						pcall(firesignal, lemparBtn.MouseButton1Up)
+					end
+					if lemparBtn.MouseButton1Click then
+						pcall(firesignal, lemparBtn.MouseButton1Click)
+					end
+				end
+			end)
+			isCastingNow = false
+		end)
+	end
+end
+
+task.spawn(function()
+	while true do
+		task.wait(0.04)
+		if state.Fish and not isSellingBusy and hasRodInHand() then
+			pcall(stepFishingMinigame)
+		end
+	end
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(CONFIG.FishNextDelay)
+		if state.Fish and not isSellingBusy then
+			pcall(function()
+				if state.AutoSellFull and isFishFull() then
+					sellFishSelective()
+					if not state.Fish then
+						return
+					end
+				end
+				prepareFishing()
+			end)
+		end
+	end
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(CONFIG.WorkInterval)
+		if state.Work then
+			pcall(runAutoWork)
+		end
+	end
+end)
+
+------------------------------------------------------------------
+-- BUAT GUI (Auto Job, Auto Fish, Auto Sell + Filter + Simpan Spot)
+------------------------------------------------------------------
+local COLOR_ON = Color3.fromRGB(46, 204, 113)
+local COLOR_OFF = Color3.fromRGB(192, 57, 43)
+local COLOR_LOCK = Color3.fromRGB(230, 126, 34)
+local COLOR_BG = Color3.fromRGB(22, 22, 28)
+local COLOR_ROW = Color3.fromRGB(38, 38, 46)
+
+local oldGui = playerGui:FindFirstChild("AutoGui")
+if oldGui then
+	oldGui:Destroy()
+end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "AutoGui"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = playerGui
+
+local frame = Instance.new("Frame")
+frame.Name = "Main"
+frame.Size = UDim2.fromOffset(250, 415)
+frame.Position = UDim2.new(0, 20, 0.5, -207)
+frame.BackgroundColor3 = COLOR_BG
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Parent = gui
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -40, 0, 36)
+title.Position = UDim2.fromOffset(12, 2)
+title.BackgroundTransparency = 1
+title.Text = "Auto Job & Fish"
+title.Font = Enum.Font.GothamBold
+title.TextSize = 15
+title.TextColor3 = Color3.new(1, 1, 1)
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = frame
+
+local minimize = Instance.new("TextButton")
+minimize.Size = UDim2.fromOffset(28, 28)
+minimize.Position = UDim2.new(1, -36, 0, 6)
+minimize.BackgroundColor3 = COLOR_ROW
+minimize.Text = "–"
+minimize.Font = Enum.Font.GothamBold
+minimize.TextSize = 18
+minimize.TextColor3 = Color3.new(1, 1, 1)
+minimize.Parent = frame
+Instance.new("UICorner", minimize).CornerRadius = UDim.new(0, 6)
+
+local container = Instance.new("ScrollingFrame")
+container.Name = "Container"
+container.Size = UDim2.new(1, -16, 1, -46)
+container.Position = UDim2.fromOffset(8, 40)
+container.BackgroundTransparency = 1
+container.BorderSizePixel = 0
+container.ScrollBarThickness = 4
+container.CanvasSize = UDim2.fromOffset(0, 500)
+container.Parent = frame
+
+local layout = Instance.new("UIListLayout", container)
+layout.Padding = UDim.new(0, 6)
+layout.SortOrder = Enum.SortOrder.LayoutOrder
+
+local function addToggle(order, labelText, initialValue, lockedWarning, onToggle)
+	local row = Instance.new("TextButton")
+	row.LayoutOrder = order
+	row.Size = UDim2.new(1, -4, 0, 34)
+	row.BackgroundColor3 = COLOR_ROW
+	row.AutoButtonColor = false
+	row.Text = ""
+	row.Parent = container
+	Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(1, -66, 1, 0)
+	label.Position = UDim2.fromOffset(10, 0)
+	label.BackgroundTransparency = 1
+	label.Text = labelText
+	label.Font = Enum.Font.Gotham
+	label.TextSize = 12
+	label.TextColor3 = lockedWarning and Color3.fromRGB(255, 200, 120) or Color3.new(1, 1, 1)
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.Parent = row
+
+	local pill = Instance.new("Frame")
+	pill.Size = UDim2.fromOffset(42, 20)
+	pill.Position = UDim2.new(1, -50, 0.5, -10)
+	pill.BackgroundColor3 = initialValue and COLOR_ON or (lockedWarning and COLOR_LOCK or COLOR_OFF)
+	pill.Parent = row
+	Instance.new("UICorner", pill).CornerRadius = UDim.new(1, 0)
+
+	local knob = Instance.new("Frame")
+	knob.Size = UDim2.fromOffset(16, 16)
+	knob.Position = initialValue and UDim2.fromOffset(24, 2) or UDim2.fromOffset(2, 2)
+	knob.BackgroundColor3 = Color3.new(1, 1, 1)
+	knob.Parent = pill
+	Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+	local enabled = initialValue
+	row.MouseButton1Click:Connect(function()
+		enabled = not enabled
+		local info = TweenInfo.new(0.15, Enum.EasingStyle.Quad)
+		local targetColor = enabled and COLOR_ON or (lockedWarning and COLOR_LOCK or COLOR_OFF)
+		TweenService:Create(pill, info, { BackgroundColor3 = targetColor }):Play()
+		TweenService:Create(knob, info, {
+			Position = enabled and UDim2.fromOffset(24, 2) or UDim2.fromOffset(2, 2),
+		}):Play()
+		onToggle(enabled)
+	end)
+end
+
+addToggle(1, "Auto Kerja (Job)", false, false, function(v)
+	state.Work = v
+	if v then
+		task.spawn(runAutoWork)
+	end
+end)
+
+addToggle(2, "Auto Fishing", false, false, function(v)
+	state.Fish = v
+	if v then
+		task.spawn(prepareFishing)
+	end
+end)
+
+addToggle(3, "Auto Sell Saat Penuh", true, false, function(v)
+	state.AutoSellFull = v
+end)
+
+local saveSpotBtn = Instance.new("TextButton")
+saveSpotBtn.LayoutOrder = 4
+saveSpotBtn.Size = UDim2.new(1, -4, 0, 32)
+saveSpotBtn.BackgroundColor3 = Color3.fromRGB(52, 152, 219)
+saveSpotBtn.Text = "Simpan Spot Mancing (Dermaga)"
+saveSpotBtn.Font = Enum.Font.GothamBold
+saveSpotBtn.TextSize = 11
+saveSpotBtn.TextColor3 = Color3.new(1, 1, 1)
+saveSpotBtn.Parent = container
+Instance.new("UICorner", saveSpotBtn).CornerRadius = UDim.new(0, 8)
+saveSpotBtn.MouseButton1Click:Connect(function()
+	local char = player.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if hrp then
+		savedDockCFrame = hrp.CFrame
+		scanAndCacheFishingSpots()
+		saveSpotBtn.Text = "Spot Dermaga Tersimpan!"
+		task.delay(1.5, function()
+			saveSpotBtn.Text = "Simpan Spot Mancing (Dermaga)"
+		end)
+	end
+end)
+
+local filterHeader = Instance.new("TextLabel")
+filterHeader.LayoutOrder = 5
+filterHeader.Size = UDim2.new(1, -4, 0, 22)
+filterHeader.BackgroundTransparency = 1
+filterHeader.Text = "Filter Ikan Dijual (OFF = Simpan):"
+filterHeader.Font = Enum.Font.GothamBold
+filterHeader.TextSize = 11
+filterHeader.TextColor3 = Color3.fromRGB(180, 185, 200)
+filterHeader.TextXAlignment = Enum.TextXAlignment.Left
+filterHeader.Parent = container
+
+local RARITIES = {
+	{ key = "Common", label = "Jual: Common", default = true, warn = false },
+	{ key = "Uncommon", label = "Jual: Uncommon", default = true, warn = false },
+	{ key = "Rare", label = "Jual: Rare", default = true, warn = false },
+	{ key = "Epic", label = "Jual: Epic", default = true, warn = false },
+	{ key = "Legendary", label = "Jual: Legendary", default = true, warn = false },
+	{ key = "Mythic", label = "Jual: Mythic (Mytk)", default = false, warn = true },
+	{ key = "Secret", label = "Jual: Secret (Sicrit)", default = false, warn = true },
+}
+
+for idx, item in ipairs(RARITIES) do
+	addToggle(5 + idx, item.label, item.default, item.warn, function(v)
+		sellFilter[item.key] = v
+	end)
+end
+
+-- Minimize & Drag
+local fullSize = frame.Size
+local minimized = false
+minimize.MouseButton1Click:Connect(function()
+	minimized = not minimized
+	container.Visible = not minimized
+	minimize.Text = minimized and "+" or "–"
+	frame.Size = minimized and UDim2.fromOffset(fullSize.X.Offset, 44) or fullSize
+end)
+
+local dragging, dragStart, startPos
+title.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = input.Position
+		startPos = frame.Position
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+		or input.UserInputType == Enum.UserInputType.Touch) then
+		local delta = input.Position - dragStart
+		frame.Position = UDim2.new(
+			startPos.X.Scale, startPos.X.Offset + delta.X,
+			startPos.Y.Scale, startPos.Y.Offset + delta.Y
+		)
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = false
+	end
+end)
