@@ -1,0 +1,578 @@
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+-- ============================================================================
+-- BAGIAN 1: SERVER (Validasi & Eksekusi Custom Uang di Server)
+-- ============================================================================
+if RunService:IsServer() then
+	local moneyRemote = ReplicatedStorage:FindFirstChild("AutoCustomMoneyRemote")
+	if not moneyRemote then
+		moneyRemote = Instance.new("RemoteEvent")
+		moneyRemote.Name = "AutoCustomMoneyRemote"
+		moneyRemote.Parent = ReplicatedStorage
+	end
+
+	-- Batasi siapa saja yang boleh pakai fitur Custom Uang (isi UserId developer/admin)
+	-- Kosongkan tabel ALLOWED_USER_IDS = {} jika ingin semua pemain di Studio bisa tes
+	local ALLOWED_USER_IDS = {
+		-- [7383837444] = true, -- contoh UserId
+	}
+
+	local function isAdmin(player)
+		if next(ALLOWED_USER_IDS) == nil then
+			return true
+		end
+		return ALLOWED_USER_IDS[player.UserId] == true
+	end
+
+	local CURRENCY_NAMES = { "Money", "Cash", "Uang", "Coins", "Saldo", "Rupiah" }
+
+	local function findCurrencyStat(player)
+		local ls = player:FindFirstChild("leaderstats")
+		if ls then
+			for _, name in ipairs(CURRENCY_NAMES) do
+				local val = ls:FindFirstChild(name)
+				if val and (val:IsA("IntValue") or val:IsA("NumberValue")) then
+					return val
+				end
+			end
+		end
+		for _, name in ipairs(CURRENCY_NAMES) do
+			local val = player:FindFirstChild(name)
+			if val and (val:IsA("IntValue") or val:IsA("NumberValue")) then
+				return val
+			end
+		end
+		return nil
+	end
+
+	moneyRemote.OnServerEvent:Connect(function(player, action, amount)
+		if not isAdmin(player) then
+			return
+		end
+		if typeof(amount) ~= "number" or amount ~= amount or math.abs(amount) == math.huge then
+			return
+		end
+
+		local cleanAmount = math.floor(amount)
+		local stat = findCurrencyStat(player)
+		if not stat then
+			warn("[CustomMoney] Stat uang tidak ditemukan di leaderstats untuk:", player.Name)
+			return
+		end
+
+		if action == "Add" then
+			stat.Value += cleanAmount
+		elseif action == "Set" then
+			stat.Value = math.max(0, cleanAmount)
+		end
+	end)
+end
+
+-- ============================================================================
+-- BAGIAN 2: CLIENT (Auto Kerja, Auto Fishing, & UI Custom Uang)
+-- ============================================================================
+if RunService:IsClient() then
+	local TweenService = game:GetService("TweenService")
+	local UserInputService = game:GetService("UserInputService")
+
+	local player = Players.LocalPlayer
+	local playerGui = player:WaitForChild("PlayerGui")
+
+	------------------------------------------------------------------
+	-- KONFIGURASI INTERVAL
+	------------------------------------------------------------------
+	local CONFIG = {
+		WorkInterval = 2.5,
+		FishInterval = 5,
+		RerollInterval = 3,
+		TeleportToPrompt = true,
+	}
+
+	local state = {
+		Work = false,
+		Fish = false,
+		Reroll = false,
+		Parry = false,
+	}
+
+	------------------------------------------------------------------
+	-- HELPER PEMICU PROXIMITY PROMPT
+	------------------------------------------------------------------
+	local function getPromptCFrame(prompt)
+		local parent = prompt and prompt.Parent
+		if not parent then
+			return nil
+		end
+		if parent:IsA("Attachment") then
+			return parent.WorldCFrame
+		elseif parent:IsA("BasePart") then
+			return parent.CFrame
+		elseif parent:IsA("Model") then
+			return parent:GetPivot()
+		end
+		return nil
+	end
+
+	local function triggerPrompt(prompt)
+		if not prompt or not prompt:IsA("ProximityPrompt") or not prompt.Enabled then
+			return false
+		end
+
+		local char = player.Character
+		local hrp = char and char:FindFirstChild("HumanoidRootPart")
+		local targetCF = getPromptCFrame(prompt)
+
+		if CONFIG.TeleportToPrompt and hrp and targetCF then
+			hrp.CFrame = targetCF * CFrame.new(0, 0, -3)
+			task.wait(0.2)
+		end
+
+		if fireproximityprompt then
+			fireproximityprompt(prompt)
+			return true
+		else
+			prompt:InputHoldBegin()
+			task.wait(prompt.HoldDuration + 0.05)
+			prompt:InputHoldEnd()
+			return true
+		end
+	end
+
+	------------------------------------------------------------------
+	-- HELPER KLIK TOMBOL "ANTAR" DI GUI STOREFB
+	------------------------------------------------------------------
+	local function clickAntarButtons()
+		local clicked = false
+		for _, guiObj in ipairs(playerGui:GetDescendants()) do
+			if (guiObj:IsA("TextButton") or guiObj:IsA("ImageButton")) and guiObj.Visible then
+				local txt = ""
+				if guiObj:IsA("TextButton") then
+					txt = guiObj.Text:lower()
+				else
+					local lbl = guiObj:FindFirstChildWhichIsA("TextLabel")
+					if lbl then
+						txt = lbl.Text:lower()
+					end
+				end
+
+				if txt:find("antar") or txt:find("ambil") or txt:find("terima") then
+					if firesignal then
+						pcall(firesignal, guiObj.MouseButton1Click)
+						pcall(firesignal, guiObj.Activated)
+					end
+					clicked = true
+					task.wait(0.15)
+				end
+			end
+		end
+		return clicked
+	end
+
+	------------------------------------------------------------------
+	-- LOGIKA AUTO KERJA
+	------------------------------------------------------------------
+	local function hasActiveDeliveryPrompt()
+		local deliveryFolder = workspace:FindFirstChild("DeliveryNPCs")
+		if not deliveryFolder then
+			return false
+		end
+		for _, descendant in ipairs(deliveryFolder:GetDescendants()) do
+			if descendant:IsA("ProximityPrompt") and descendant.Enabled then
+				return true
+			end
+		end
+		return false
+	end
+
+	local function runAutoWork()
+		if not hasActiveDeliveryPrompt() then
+			local storeFB = workspace:FindFirstChild("StoreFB")
+			local storePrompt = storeFB and storeFB:FindFirstChildWhichIsA("ProximityPrompt", true)
+
+			if storePrompt then
+				triggerPrompt(storePrompt)
+				task.wait(0.4)
+				clickAntarButtons()
+				task.wait(0.3)
+			end
+		end
+
+		local deliveryFolder = workspace:FindFirstChild("DeliveryNPCs")
+		if not deliveryFolder then
+			return
+		end
+
+		for _, descendant in ipairs(deliveryFolder:GetDescendants()) do
+			if not state.Work then
+				break
+			end
+			if descendant:IsA("ProximityPrompt") and descendant.Enabled then
+				triggerPrompt(descendant)
+				task.wait(0.5)
+			end
+		end
+	end
+
+	------------------------------------------------------------------
+	-- LOGIKA AUTO FISHING
+	------------------------------------------------------------------
+	local function runAutoFish()
+		local fishingFolder = workspace:FindFirstChild("Fishing")
+		if fishingFolder then
+			for _, descendant in ipairs(fishingFolder:GetDescendants()) do
+				if not state.Fish then
+					break
+				end
+				if descendant:IsA("ProximityPrompt") and descendant.Enabled then
+					local char = player.Character
+					local hasRod = char and char:FindFirstChildWhichIsA("Tool")
+					if not hasRod or descendant.ActionText ~= "Ambil Joran" then
+						triggerPrompt(descendant)
+						task.wait(0.4)
+					end
+				end
+			end
+		end
+
+		local fishShared = ReplicatedStorage:FindFirstChild("FishingShared")
+		local remotes = fishShared and fishShared:FindFirstChild("Remotes")
+		if remotes then
+			local actionRemote = remotes:FindFirstChild("Action")
+			local eventRemote = remotes:FindFirstChild("Event")
+			pcall(function()
+				if eventRemote and eventRemote:IsA("RemoteEvent") then
+					eventRemote:FireServer("Cast")
+					task.wait(1.5)
+					eventRemote:FireServer("Catch")
+				end
+				if actionRemote and actionRemote:IsA("RemoteFunction") then
+					actionRemote:InvokeServer("Cast")
+					actionRemote:InvokeServer("Catch")
+				end
+			end)
+		end
+	end
+
+	------------------------------------------------------------------
+	-- LOOP FITUR
+	------------------------------------------------------------------
+	task.spawn(function()
+		while true do
+			task.wait(CONFIG.WorkInterval)
+			if state.Work then
+				pcall(runAutoWork)
+			end
+		end
+	end)
+
+	task.spawn(function()
+		while true do
+			task.wait(CONFIG.FishInterval)
+			if state.Fish then
+				pcall(runAutoFish)
+			end
+		end
+	end)
+
+	task.spawn(function()
+		while true do
+			task.wait(CONFIG.RerollInterval)
+			if state.Reroll then
+				pcall(function()
+					local rerollFolder = ReplicatedStorage:FindFirstChild("RerollRemotes")
+					local req = rerollFolder and rerollFolder:FindFirstChild("RequestReroll")
+					if req and req:IsA("RemoteFunction") then
+						req:InvokeServer()
+					end
+				end)
+			end
+		end
+	end)
+
+	task.spawn(function()
+		while true do
+			task.wait(0.4)
+			if state.Parry then
+				pcall(function()
+					local combatFolder = ReplicatedStorage:FindFirstChild("CombatRemotes")
+					local blockRemote = combatFolder and combatFolder:FindFirstChild("RequestBlock")
+					if blockRemote and blockRemote:IsA("RemoteEvent") then
+						blockRemote:FireServer(true)
+					end
+				end)
+			end
+		end
+	end)
+
+	------------------------------------------------------------------
+	-- FUNGSI KIRIM CUSTOM UANG (Server + Fallback Lokal)
+	------------------------------------------------------------------
+	local function applyCustomMoney(action, amount)
+		local moneyRemote = ReplicatedStorage:FindFirstChild("AutoCustomMoneyRemote")
+		if moneyRemote and moneyRemote:IsA("RemoteEvent") then
+			moneyRemote:FireServer(action, amount)
+		else
+			-- Fallback tampilan lokal jika script belum dipasang di ServerScriptService
+			local currencyNames = { "Money", "Cash", "Uang", "Coins", "Saldo", "Rupiah" }
+			local ls = player:FindFirstChild("leaderstats")
+			if ls then
+				for _, name in ipairs(currencyNames) do
+					local val = ls:FindFirstChild(name)
+					if val and (val:IsA("IntValue") or val:IsA("NumberValue")) then
+						if action == "Add" then
+							val.Value += amount
+						elseif action == "Set" then
+							val.Value = math.max(0, amount)
+						end
+						break
+					end
+				end
+			end
+		end
+	end
+
+	------------------------------------------------------------------
+	-- BUAT GUI (Auto Menu + Panel Custom Uang)
+	------------------------------------------------------------------
+	local COLOR_ON = Color3.fromRGB(46, 204, 113)
+	local COLOR_OFF = Color3.fromRGB(192, 57, 43)
+	local COLOR_BG = Color3.fromRGB(25, 25, 30)
+	local COLOR_ROW = Color3.fromRGB(40, 40, 48)
+	local COLOR_ACCENT = Color3.fromRGB(52, 152, 219)
+
+	local FEATURES = {
+		{ mode = "Work", label = "Auto Kerja" },
+		{ mode = "Fish", label = "Auto Fishing" },
+		{ mode = "Reroll", label = "Auto Reroll" },
+		{ mode = "Parry", label = "Auto Parry" },
+	}
+
+	local oldGui = playerGui:FindFirstChild("AutoGui")
+	if oldGui then
+		oldGui:Destroy()
+	end
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "AutoGui"
+	gui.ResetOnSpawn = false
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.Parent = playerGui
+
+	-- Tinggi ditambah 84px untuk menampung kotak input + tombol Custom Uang
+	local totalHeight = 40 + #FEATURES * 42 + 86
+	local frame = Instance.new("Frame")
+	frame.Name = "Main"
+	frame.Size = UDim2.fromOffset(220, totalHeight)
+	frame.Position = UDim2.new(0, 20, 0.5, -totalHeight / 2)
+	frame.BackgroundColor3 = COLOR_BG
+	frame.BorderSizePixel = 0
+	frame.Active = true
+	frame.Parent = gui
+	Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(1, -40, 0, 36)
+	title.Position = UDim2.fromOffset(12, 2)
+	title.BackgroundTransparency = 1
+	title.Text = "Auto Menu"
+	title.Font = Enum.Font.GothamBold
+	title.TextSize = 16
+	title.TextColor3 = Color3.new(1, 1, 1)
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.Parent = frame
+
+	local minimize = Instance.new("TextButton")
+	minimize.Size = UDim2.fromOffset(28, 28)
+	minimize.Position = UDim2.new(1, -36, 0, 6)
+	minimize.BackgroundColor3 = COLOR_ROW
+	minimize.Text = "–"
+	minimize.Font = Enum.Font.GothamBold
+	minimize.TextSize = 18
+	minimize.TextColor3 = Color3.new(1, 1, 1)
+	minimize.Parent = frame
+	Instance.new("UICorner", minimize).CornerRadius = UDim.new(0, 6)
+
+	local list = Instance.new("Frame")
+	list.Name = "List"
+	list.Size = UDim2.new(1, -16, 1, -46)
+	list.Position = UDim2.fromOffset(8, 40)
+	list.BackgroundTransparency = 1
+	list.Parent = frame
+
+	local layout = Instance.new("UIListLayout", list)
+	layout.Padding = UDim.new(0, 6)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+
+	local toggles = {}
+
+	local function makeRow(index, feature)
+		local row = Instance.new("TextButton")
+		row.Name = feature.mode
+		row.LayoutOrder = index
+		row.Size = UDim2.new(1, 0, 0, 36)
+		row.BackgroundColor3 = COLOR_ROW
+		row.AutoButtonColor = false
+		row.Text = ""
+		row.Parent = list
+		Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
+
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.new(1, -70, 1, 0)
+		label.Position = UDim2.fromOffset(10, 0)
+		label.BackgroundTransparency = 1
+		label.Text = feature.label
+		label.Font = Enum.Font.Gotham
+		label.TextSize = 14
+		label.TextColor3 = Color3.new(1, 1, 1)
+		label.TextXAlignment = Enum.TextXAlignment.Left
+		label.Parent = row
+
+		local pill = Instance.new("Frame")
+		pill.Size = UDim2.fromOffset(44, 22)
+		pill.Position = UDim2.new(1, -54, 0.5, -11)
+		pill.BackgroundColor3 = COLOR_OFF
+		pill.Parent = row
+		Instance.new("UICorner", pill).CornerRadius = UDim.new(1, 0)
+
+		local knob = Instance.new("Frame")
+		knob.Size = UDim2.fromOffset(18, 18)
+		knob.Position = UDim2.fromOffset(2, 2)
+		knob.BackgroundColor3 = Color3.new(1, 1, 1)
+		knob.Parent = pill
+		Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+		local data = { enabled = false }
+
+		local function setVisual(on)
+			data.enabled = on
+			state[feature.mode] = on
+			local info = TweenInfo.new(0.15, Enum.EasingStyle.Quad)
+			TweenService:Create(pill, info, { BackgroundColor3 = on and COLOR_ON or COLOR_OFF }):Play()
+			TweenService:Create(knob, info, {
+				Position = on and UDim2.fromOffset(24, 2) or UDim2.fromOffset(2, 2),
+			}):Play()
+		end
+		data.setVisual = setVisual
+
+		row.MouseButton1Click:Connect(function()
+			local newValue = not data.enabled
+			setVisual(newValue)
+			if newValue then
+				if feature.mode == "Work" then
+					task.spawn(runAutoWork)
+				elseif feature.mode == "Fish" then
+					task.spawn(runAutoFish)
+				end
+			end
+		end)
+
+		toggles[feature.mode] = data
+	end
+
+	for i, feature in ipairs(FEATURES) do
+		makeRow(i, feature)
+	end
+
+	------------------------------------------------------------------
+	-- PANEL INPUT & TOMBOL CUSTOM UANG
+	------------------------------------------------------------------
+	local moneyBox = Instance.new("TextBox")
+	moneyBox.Name = "MoneyInput"
+	moneyBox.LayoutOrder = #FEATURES + 1
+	moneyBox.Size = UDim2.new(1, 0, 0, 32)
+	moneyBox.BackgroundColor3 = COLOR_ROW
+	moneyBox.PlaceholderText = "Nominal Uang (cth: 10000)"
+	moneyBox.Text = ""
+	moneyBox.Font = Enum.Font.Gotham
+	moneyBox.TextSize = 13
+	moneyBox.TextColor3 = Color3.new(1, 1, 1)
+	moneyBox.PlaceholderColor3 = Color3.fromRGB(160, 160, 170)
+	moneyBox.ClearTextOnFocus = false
+	moneyBox.Parent = list
+	Instance.new("UICorner", moneyBox).CornerRadius = UDim.new(0, 8)
+
+	local btnRow = Instance.new("Frame")
+	btnRow.Name = "MoneyButtons"
+	btnRow.LayoutOrder = #FEATURES + 2
+	btnRow.Size = UDim2.new(1, 0, 0, 32)
+	btnRow.BackgroundTransparency = 1
+	btnRow.Parent = list
+
+	local addBtn = Instance.new("TextButton")
+	addBtn.Size = UDim2.new(0.48, 0, 1, 0)
+	addBtn.Position = UDim2.fromScale(0, 0)
+	addBtn.BackgroundColor3 = COLOR_ON
+	addBtn.Text = "+ Tambah"
+	addBtn.Font = Enum.Font.GothamBold
+	addBtn.TextSize = 13
+	addBtn.TextColor3 = Color3.new(1, 1, 1)
+	addBtn.Parent = btnRow
+	Instance.new("UICorner", addBtn).CornerRadius = UDim.new(0, 8)
+
+	local setBtn = Instance.new("TextButton")
+	setBtn.Size = UDim2.new(0.48, 0, 1, 0)
+	setBtn.Position = UDim2.fromScale(0.52, 0)
+	setBtn.BackgroundColor3 = COLOR_ACCENT
+	setBtn.Text = "Set Uang"
+	setBtn.Font = Enum.Font.GothamBold
+	setBtn.TextSize = 13
+	setBtn.TextColor3 = Color3.new(1, 1, 1)
+	setBtn.Parent = btnRow
+	Instance.new("UICorner", setBtn).CornerRadius = UDim.new(0, 8)
+
+	addBtn.MouseButton1Click:Connect(function()
+		local num = tonumber(moneyBox.Text)
+		if num and num > 0 then
+			applyCustomMoney("Add", num)
+		end
+	end)
+
+	setBtn.MouseButton1Click:Connect(function()
+		local num = tonumber(moneyBox.Text)
+		if num and num >= 0 then
+			applyCustomMoney("Set", num)
+		end
+	end)
+
+	------------------------------------------------------------------
+	-- MINIMIZE & DRAG
+	------------------------------------------------------------------
+	local fullSize = frame.Size
+	local minimized = false
+	minimize.MouseButton1Click:Connect(function()
+		minimized = not minimized
+		list.Visible = not minimized
+		minimize.Text = minimized and "+" or "–"
+		frame.Size = minimized and UDim2.fromOffset(fullSize.X.Offset, 44) or fullSize
+	end)
+
+	local dragging, dragStart, startPos
+	title.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = frame.Position
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+			or input.UserInputType == Enum.UserInputType.Touch) then
+			local delta = input.Position - dragStart
+			frame.Position = UDim2.new(
+				startPos.X.Scale, startPos.X.Offset + delta.X,
+				startPos.Y.Scale, startPos.Y.Offset + delta.Y
+			)
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+end
