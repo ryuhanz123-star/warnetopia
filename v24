@@ -1,0 +1,488 @@
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+------------------------------------------------------------------
+-- KONFIGURASI INTERVAL & JEDA
+------------------------------------------------------------------
+local CONFIG = {
+	WorkInterval = 0.35,      -- jeda siklus ambil & antar pesanan (detik)
+	CastHoldTime = 0.85,      -- durasi tahan klik kiri untuk melempar kail
+	FishBiteDelay = 2.5,      -- jeda dari kail jatuh ke air hingga tarik ikan
+	FishNextDelay = 0.8,      -- jeda sebelum lempar kail berikutnya
+	TeleportToPrompt = true,
+}
+
+local state = {
+	Work = false,
+	Fish = false,
+}
+
+local hasTakenRod = false
+local isFishingBusy = false
+
+------------------------------------------------------------------
+-- HELPER KLIK MOUSE (TAHAN KIRI / LEPAS) & GUI
+------------------------------------------------------------------
+local function holdLeftClick(duration)
+	local cam = workspace.CurrentCamera
+	local centerX = cam and (cam.ViewportSize.X / 2) or 500
+	local centerY = cam and (cam.ViewportSize.Y / 2) or 300
+
+	if mouse1press and mouse1release then
+		mouse1press()
+		task.wait(duration)
+		mouse1release()
+	else
+		pcall(function()
+			VirtualInputManager:SendMouseButtonEvent(centerX, centerY, 0, true, game, 1)
+			task.wait(duration)
+			VirtualInputManager:SendMouseButtonEvent(centerX, centerY, 0, false, game, 1)
+		end)
+	end
+end
+
+local function fireGuiButton(btn)
+	if not btn or not (btn:IsA("TextButton") or btn:IsA("ImageButton")) then
+		return false
+	end
+	if firesignal then
+		pcall(firesignal, btn.MouseButton1Click)
+		pcall(firesignal, btn.Activated)
+		return true
+	end
+	return false
+end
+
+local function getPromptCFrame(prompt)
+	local parent = prompt and prompt.Parent
+	if not parent then
+		return nil
+	end
+	if parent:IsA("Attachment") then
+		return parent.WorldCFrame
+	elseif parent:IsA("BasePart") then
+		return parent.CFrame
+	elseif parent:IsA("Model") then
+		return parent:GetPivot()
+	end
+	return nil
+end
+
+local function triggerPrompt(prompt)
+	if not prompt or not prompt:IsA("ProximityPrompt") or not prompt.Enabled then
+		return false
+	end
+
+	local char = player.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local targetCF = getPromptCFrame(prompt)
+
+	if CONFIG.TeleportToPrompt and hrp and targetCF then
+		hrp.CFrame = targetCF * CFrame.new(0, 0, -3)
+		task.wait(0.2)
+	end
+
+	if fireproximityprompt then
+		fireproximityprompt(prompt)
+		return true
+	else
+		prompt:InputHoldBegin()
+		task.wait(prompt.HoldDuration + 0.05)
+		prompt:InputHoldEnd()
+		return true
+	end
+end
+
+-- Khusus tombol ANTAR pesanan StoreFB
+local function clickOrderButtons()
+	local autoGui = playerGui:FindFirstChild("AutoGui")
+	local photoGui = playerGui:FindFirstChild("PhotoBoothOverlay")
+
+	for _, guiObj in ipairs(playerGui:GetDescendants()) do
+		if (guiObj:IsA("TextButton") or guiObj:IsA("ImageButton")) and guiObj.Visible then
+			if not (autoGui and guiObj:IsDescendantOf(autoGui))
+				and not (photoGui and guiObj:IsDescendantOf(photoGui)) then
+				local txt = ""
+				if guiObj:IsA("TextButton") then
+					txt = guiObj.Text:lower()
+				else
+					local lbl = guiObj:FindFirstChildWhichIsA("TextLabel")
+					if lbl then
+						txt = lbl.Text:lower()
+					end
+				end
+
+				if txt == "antar" or txt:find("antar pesanan") then
+					fireGuiButton(guiObj)
+					task.wait(0.12)
+				end
+			end
+		end
+	end
+end
+
+------------------------------------------------------------------
+-- 1. AUTO KERJA / JOB (StoreFB -> ANTAR -> DeliveryNPCs)
+------------------------------------------------------------------
+local function hasActiveDeliveryPrompt()
+	local deliveryFolder = workspace:FindFirstChild("DeliveryNPCs")
+	if not deliveryFolder then
+		return false
+	end
+	for _, descendant in ipairs(deliveryFolder:GetDescendants()) do
+		if descendant:IsA("ProximityPrompt") and descendant.Enabled then
+			return true
+		end
+	end
+	return false
+end
+
+local function runAutoWork()
+	if not hasActiveDeliveryPrompt() then
+		local storeFB = workspace:FindFirstChild("StoreFB")
+		local storePrompt = storeFB and storeFB:FindFirstChildWhichIsA("ProximityPrompt", true)
+
+		if storePrompt then
+			triggerPrompt(storePrompt)
+			task.wait(0.25)
+			clickOrderButtons()
+			task.wait(0.2)
+		end
+	end
+
+	local deliveryFolder = workspace:FindFirstChild("DeliveryNPCs")
+	if not deliveryFolder then
+		return
+	end
+
+	for _, descendant in ipairs(deliveryFolder:GetDescendants()) do
+		if not state.Work then
+			break
+		end
+		if descendant:IsA("ProximityPrompt") and descendant.Enabled then
+			triggerPrompt(descendant)
+			task.wait(0.25)
+		end
+	end
+end
+
+------------------------------------------------------------------
+-- 2. AUTO FISHING (1x Ambil Joran -> Pindah Tepi Dermaga -> Tahan Klik Kiri)
+------------------------------------------------------------------
+local function hasRodOnCharacter()
+	local char = player.Character
+	local backpack = player:FindFirstChild("Backpack")
+	if char then
+		if char:FindFirstChildWhichIsA("Tool") then
+			return true
+		end
+		for _, obj in ipairs(char:GetDescendants()) do
+			local n = obj.Name:lower()
+			if n:find("rod") or n:find("joran") or n:find("pancing") then
+				return true
+			end
+		end
+	end
+	if backpack and backpack:FindFirstChildWhichIsA("Tool") then
+		return true
+	end
+	return hasTakenRod
+end
+
+local function setupRodAndDockPosition()
+	if hasRodOnCharacter() then
+		return
+	end
+
+	local fishingFolder = workspace:FindFirstChild("Fishing")
+	local rodPrompt = nil
+
+	if fishingFolder then
+		for _, desc in ipairs(fishingFolder:GetDescendants()) do
+			if desc:IsA("ProximityPrompt") and desc.Enabled then
+				local action = desc.ActionText:lower()
+				local objText = desc.ObjectText:lower()
+				if action:find("joran") or action:find("rod") or objText:find("joran") then
+					rodPrompt = desc
+					break
+				end
+			end
+		end
+	end
+
+	if rodPrompt then
+		triggerPrompt(rodPrompt)
+		task.wait(0.45)
+		hasTakenRod = true
+
+		-- Setelah ambil joran dari NPCRod, langsung mundur ke tepi dermaga & berbalik menghadap air
+		local char = player.Character
+		local hrp = char and char:FindFirstChild("HumanoidRootPart")
+		if hrp then
+			hrp.CFrame = hrp.CFrame * CFrame.new(0, 0, 14) * CFrame.Angles(0, math.rad(180), 0)
+			task.wait(0.25)
+		end
+	end
+end
+
+local function fireFishingRemotes(stage)
+	local fishShared = ReplicatedStorage:FindFirstChild("FishingShared")
+	local remotes = fishShared and fishShared:FindFirstChild("Remotes")
+	if not remotes then
+		return
+	end
+
+	local eventRemote = remotes:FindFirstChild("Event")
+	local actionRemote = remotes:FindFirstChild("Action")
+
+	if stage == "Cast" then
+		if eventRemote and eventRemote:IsA("RemoteEvent") then
+			pcall(eventRemote.FireServer, eventRemote, "Cast")
+		end
+		if actionRemote and actionRemote:IsA("RemoteFunction") then
+			task.spawn(pcall, actionRemote.InvokeServer, actionRemote, "Cast")
+		end
+	elseif stage == "Catch" then
+		if eventRemote and eventRemote:IsA("RemoteEvent") then
+			pcall(eventRemote.FireServer, eventRemote, "Catch")
+			pcall(eventRemote.FireServer, eventRemote, "Reel")
+			pcall(eventRemote.FireServer, eventRemote, "Complete")
+			pcall(eventRemote.FireServer, eventRemote, "Finish", true)
+		end
+		if actionRemote and actionRemote:IsA("RemoteFunction") then
+			task.spawn(pcall, actionRemote.InvokeServer, actionRemote, "Catch")
+			task.spawn(pcall, actionRemote.InvokeServer, actionRemote, "Complete", true)
+		end
+	end
+end
+
+local function runAutoFish()
+	if isFishingBusy or not state.Fish then
+		return
+	end
+	isFishingBusy = true
+
+	pcall(function()
+		-- 1. Ambil joran 1x & pindah menghadap air dermaga (tidak balik ke NPCRod lagi)
+		setupRodAndDockPosition()
+		if not state.Fish then
+			return
+		end
+
+		-- 2. Tahan klik kiri untuk melempar kail (sesuai petunjuk "Tahan klik kiri untuk melempar")
+		holdLeftClick(CONFIG.CastHoldTime)
+		fireFishingRemotes("Cast")
+
+		-- 3. Tunggu ikan menyambar
+		local elapsed = 0
+		while elapsed < CONFIG.FishBiteDelay do
+			if not state.Fish then
+				return
+			end
+			task.wait(0.2)
+			elapsed += 0.2
+		end
+
+		-- 4. Klik untuk menarik ikan & lewati minigame
+		holdLeftClick(0.12)
+		fireFishingRemotes("Catch")
+	end)
+
+	isFishingBusy = false
+end
+
+player.CharacterAdded:Connect(function()
+	hasTakenRod = false
+	isFishingBusy = false
+end)
+
+------------------------------------------------------------------
+-- LOOP UTAMA (JOB & FISHING)
+------------------------------------------------------------------
+task.spawn(function()
+	while true do
+		task.wait(CONFIG.WorkInterval)
+		if state.Work then
+			pcall(runAutoWork)
+		end
+	end
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(CONFIG.FishNextDelay)
+		if state.Fish and not isFishingBusy then
+			task.spawn(runAutoFish)
+		end
+	end
+end)
+
+------------------------------------------------------------------
+-- BUAT GUI (Auto Job & Fish + Reset Joran)
+------------------------------------------------------------------
+local COLOR_ON = Color3.fromRGB(46, 204, 113)
+local COLOR_OFF = Color3.fromRGB(192, 57, 43)
+local COLOR_BG = Color3.fromRGB(25, 25, 30)
+local COLOR_ROW = Color3.fromRGB(40, 40, 48)
+
+local FEATURES = {
+	{ mode = "Work", label = "Auto Kerja (Job)" },
+	{ mode = "Fish", label = "Auto Fishing" },
+}
+
+local oldGui = playerGui:FindFirstChild("AutoGui")
+if oldGui then
+	oldGui:Destroy()
+end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "AutoGui"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = playerGui
+
+local totalHeight = 40 + #FEATURES * 42 + 10
+local frame = Instance.new("Frame")
+frame.Name = "Main"
+frame.Size = UDim2.fromOffset(220, totalHeight)
+frame.Position = UDim2.new(0, 20, 0.5, -totalHeight / 2)
+frame.BackgroundColor3 = COLOR_BG
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Parent = gui
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -40, 0, 36)
+title.Position = UDim2.fromOffset(12, 2)
+title.BackgroundTransparency = 1
+title.Text = "Auto Job & Fish"
+title.Font = Enum.Font.GothamBold
+title.TextSize = 15
+title.TextColor3 = Color3.new(1, 1, 1)
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = frame
+
+local minimize = Instance.new("TextButton")
+minimize.Size = UDim2.fromOffset(28, 28)
+minimize.Position = UDim2.new(1, -36, 0, 6)
+minimize.BackgroundColor3 = COLOR_ROW
+minimize.Text = "–"
+minimize.Font = Enum.Font.GothamBold
+minimize.TextSize = 18
+minimize.TextColor3 = Color3.new(1, 1, 1)
+minimize.Parent = frame
+Instance.new("UICorner", minimize).CornerRadius = UDim.new(0, 6)
+
+local list = Instance.new("Frame")
+list.Name = "List"
+list.Size = UDim2.new(1, -16, 1, -46)
+list.Position = UDim2.fromOffset(8, 40)
+list.BackgroundTransparency = 1
+list.Parent = frame
+
+local layout = Instance.new("UIListLayout", list)
+layout.Padding = UDim.new(0, 6)
+layout.SortOrder = Enum.SortOrder.LayoutOrder
+
+for index, feature in ipairs(FEATURES) do
+	local row = Instance.new("TextButton")
+	row.Name = feature.mode
+	row.LayoutOrder = index
+	row.Size = UDim2.new(1, 0, 0, 36)
+	row.BackgroundColor3 = COLOR_ROW
+	row.AutoButtonColor = false
+	row.Text = ""
+	row.Parent = list
+	Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(1, -70, 1, 0)
+	label.Position = UDim2.fromOffset(10, 0)
+	label.BackgroundTransparency = 1
+	label.Text = feature.label
+	label.Font = Enum.Font.Gotham
+	label.TextSize = 13
+	label.TextColor3 = Color3.new(1, 1, 1)
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.Parent = row
+
+	local pill = Instance.new("Frame")
+	pill.Size = UDim2.fromOffset(44, 22)
+	pill.Position = UDim2.new(1, -54, 0.5, -11)
+	pill.BackgroundColor3 = COLOR_OFF
+	pill.Parent = row
+	Instance.new("UICorner", pill).CornerRadius = UDim.new(1, 0)
+
+	local knob = Instance.new("Frame")
+	knob.Size = UDim2.fromOffset(18, 18)
+	knob.Position = UDim2.fromOffset(2, 2)
+	knob.BackgroundColor3 = Color3.new(1, 1, 1)
+	knob.Parent = pill
+	Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+	local enabled = false
+	row.MouseButton1Click:Connect(function()
+		enabled = not enabled
+		state[feature.mode] = enabled
+		local info = TweenInfo.new(0.15, Enum.EasingStyle.Quad)
+		TweenService:Create(pill, info, { BackgroundColor3 = enabled and COLOR_ON or COLOR_OFF }):Play()
+		TweenService:Create(knob, info, {
+			Position = enabled and UDim2.fromOffset(24, 2) or UDim2.fromOffset(2, 2),
+		}):Play()
+
+		if enabled then
+			if feature.mode == "Work" then
+				task.spawn(runAutoWork)
+			elseif feature.mode == "Fish" and not isFishingBusy then
+				task.spawn(runAutoFish)
+			end
+		end
+	end)
+end
+
+------------------------------------------------------------------
+-- MINIMIZE & DRAG
+------------------------------------------------------------------
+local fullSize = frame.Size
+local minimized = false
+minimize.MouseButton1Click:Connect(function()
+	minimized = not minimized
+	list.Visible = not minimized
+	minimize.Text = minimized and "+" or "–"
+	frame.Size = minimized and UDim2.fromOffset(fullSize.X.Offset, 44) or fullSize
+end)
+
+local dragging, dragStart, startPos
+title.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = input.Position
+		startPos = frame.Position
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+		or input.UserInputType == Enum.UserInputType.Touch) then
+		local delta = input.Position - dragStart
+		frame.Position = UDim2.new(
+			startPos.X.Scale, startPos.X.Offset + delta.X,
+			startPos.Y.Scale, startPos.Y.Offset + delta.Y
+		)
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = false
+	end
+end)
