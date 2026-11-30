@@ -1,0 +1,436 @@
+local RunService = game:GetService("RunService")
+
+-- ============================================================================
+-- BAGIAN 1: SERVER SCRIPT (AutoSystems)
+-- ============================================================================
+if RunService:IsServer() then
+	--[[
+		AutoSystems (Script di ServerScriptService)
+		Fitur resmi untuk game sendiri: Auto Kerja, Auto Fishing, Auto Reroll, Auto Parry.
+		Semua logika & validasi ada di SERVER. Client hanya mengirim toggle on/off.
+
+		YANG HARUS KAMU SESUAIKAN (ditandai TODO):
+		- Cara memberi uang / mengambil uang  -> fungsi AddMoney / SpendMoney
+		- Cara reroll yang sebenarnya         -> fungsi DoReroll
+		- Hadiah kerja & fishing              -> konstanta WORK_REWARD, FISH_REWARDS
+		- Hook ke sistem combat kamu          -> AutoSystems.TryAutoParry (lihat bagian bawah)
+	]]
+
+	local Players = game:GetService("Players")
+	local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+	------------------------------------------------------------------
+	-- KONFIG
+	------------------------------------------------------------------
+	local CONFIG = {
+		WorkInterval = 5,        -- detik per siklus kerja
+		FishInterval = 8,        -- detik per siklus fishing
+		RerollInterval = 3,      -- detik per auto reroll
+		RerollCost = 100,        -- TODO: samakan dengan biaya reroll game kamu
+		ParryWindow = 0.35,      -- detik: jendela waktu parry yang valid
+		ParryCooldown = 1.5,     -- detik: cooldown antar auto parry
+		ParryChance = 0.6,       -- 60% berhasil, supaya tidak "kebal total"
+		-- Siapa yang boleh pakai fitur auto (isi UserId, atau ganti dengan cek gamepass)
+		RequireGamepassId = nil, -- contoh: 123456789
+	}
+
+	local WORK_REWARD = 50 -- TODO
+	local FISH_REWARDS = {
+		{ name = "Ikan Kecil", reward = 20, weight = 70 },
+		{ name = "Ikan Sedang", reward = 60, weight = 25 },
+		{ name = "Ikan Langka", reward = 300, weight = 5 },
+	}
+
+	------------------------------------------------------------------
+	-- REMOTE TOGGLE (client -> server)
+	------------------------------------------------------------------
+	local remote = ReplicatedStorage:FindFirstChild("AutoToggleRemote")
+	if not remote then
+		remote = Instance.new("RemoteEvent")
+		remote.Name = "AutoToggleRemote"
+		remote.Parent = ReplicatedStorage
+	end
+
+	local VALID_MODES = { Work = true, Fish = true, Reroll = true, Parry = true }
+
+	------------------------------------------------------------------
+	-- STATE PER PLAYER
+	------------------------------------------------------------------
+	local state = {} -- [player] = { Work=false, Fish=false, Reroll=false, Parry=false, lastParry=0 }
+
+	local function getState(player)
+		if not state[player] then
+			state[player] = { Work = false, Fish = false, Reroll = false, Parry = false, lastParry = 0 }
+		end
+		return state[player]
+	end
+
+	------------------------------------------------------------------
+	-- HELPER EKONOMI  (TODO: sambungkan ke sistem uang/DataStore kamu)
+	------------------------------------------------------------------
+	local function getMoneyValue(player)
+		local ls = player:FindFirstChild("leaderstats")
+		return ls and ls:FindFirstChild("Money")
+	end
+
+	local function AddMoney(player, amount)
+		local m = getMoneyValue(player)
+		if m then
+			m.Value += amount
+		end
+	end
+
+	local function SpendMoney(player, amount)
+		local m = getMoneyValue(player)
+		if m and m.Value >= amount then
+			m.Value -= amount
+			return true
+		end
+		return false
+	end
+
+	------------------------------------------------------------------
+	-- IZIN (opsional gamepass)
+	------------------------------------------------------------------
+	local MarketplaceService = game:GetService("MarketplaceService")
+
+	local function isAllowed(player)
+		if not CONFIG.RequireGamepassId then
+			return true
+		end
+		local ok, owns = pcall(function()
+			return MarketplaceService:UserOwnsGamePassAsync(player.UserId, CONFIG.RequireGamepassId)
+		end)
+		return ok and owns
+	end
+
+	------------------------------------------------------------------
+	-- LOGIKA FITUR
+	------------------------------------------------------------------
+	local function pickFish()
+		local total = 0
+		for _, f in ipairs(FISH_REWARDS) do
+			total += f.weight
+		end
+		local roll = math.random() * total
+		for _, f in ipairs(FISH_REWARDS) do
+			roll -= f.weight
+			if roll <= 0 then
+				return f
+			end
+		end
+		return FISH_REWARDS[1]
+	end
+
+	local function DoReroll(player)
+		-- TODO: panggil fungsi reroll asli game kamu di sini.
+		-- Contoh: require(ServerStorage.RerollService):Roll(player)
+		if SpendMoney(player, CONFIG.RerollCost) then
+			print(player.Name, "auto reroll")
+			return true
+		end
+		return false
+	end
+
+	-- Loop terpisah per fitur, hanya memproses player yang fiturnya aktif.
+	local function runLoop(mode, interval, action)
+		task.spawn(function()
+			while true do
+				task.wait(interval)
+				for player, s in pairs(state) do
+					if s[mode] and player.Parent then
+						local ok, err = pcall(action, player, s)
+						if not ok then
+							warn("[AutoSystems]", mode, err)
+						end
+					end
+				end
+			end
+		end)
+	end
+
+	runLoop("Work", CONFIG.WorkInterval, function(player)
+		AddMoney(player, WORK_REWARD)
+	end)
+
+	runLoop("Fish", CONFIG.FishInterval, function(player)
+		local fish = pickFish()
+		AddMoney(player, fish.reward)
+	end)
+
+	runLoop("Reroll", CONFIG.RerollInterval, function(player, s)
+		if not DoReroll(player) then
+			s.Reroll = false -- uang habis -> matikan otomatis
+			remote:FireClient(player, "Reroll", false)
+		end
+	end)
+
+	------------------------------------------------------------------
+	-- AUTO PARRY (dipanggil dari sistem combat SERVER kamu)
+	------------------------------------------------------------------
+	local AutoSystems = {}
+
+	-- Panggil ini di handler damage/hit server kamu SEBELUM damage diterapkan:
+	--   if AutoSystems.TryAutoParry(victimPlayer, attackerPlayer) then
+	--       return -- serangan di-parry, jangan beri damage
+	--   end
+	function AutoSystems.TryAutoParry(victim, attacker)
+		local s = state[victim]
+		if not s or not s.Parry then
+			return false
+		end
+		local now = os.clock()
+		if now - s.lastParry < CONFIG.ParryCooldown then
+			return false
+		end
+		if math.random() > CONFIG.ParryChance then
+			return false
+		end
+		s.lastParry = now
+		-- TODO: trigger animasi/efek parry & stun attacker sesuai combat system kamu
+		-- Contoh: CombatRemotes.ParryFX:FireAllClients(victim, attacker)
+		return true
+	end
+
+	------------------------------------------------------------------
+	-- TERIMA TOGGLE DARI CLIENT (validasi ketat)
+	------------------------------------------------------------------
+	remote.OnServerEvent:Connect(function(player, mode, enabled)
+		if typeof(mode) ~= "string" or not VALID_MODES[mode] then
+			return
+		end
+		if typeof(enabled) ~= "boolean" then
+			return
+		end
+		if enabled and not isAllowed(player) then
+			remote:FireClient(player, mode, false)
+			return
+		end
+		getState(player)[mode] = enabled
+	end)
+
+	Players.PlayerRemoving:Connect(function(player)
+		state[player] = nil
+	end)
+
+	-- Supaya script lain di server bisa memanggil TryAutoParry
+	local bindable = Instance.new("BindableFunction")
+	bindable.Name = "TryAutoParry"
+	bindable.OnInvoke = AutoSystems.TryAutoParry
+	bindable.Parent = script
+
+	-- Buat loader client otomatis di StarterPlayerScripts agar berjalan di sisi Client
+	local StarterPlayer = game:GetService("StarterPlayer")
+	local StarterPlayerScripts = StarterPlayer:WaitForChild("StarterPlayerScripts")
+	if not StarterPlayerScripts:FindFirstChild("AutoGuiClientLoader") then
+		local clientLoader = Instance.new("Script")
+		clientLoader.Name = "AutoGuiClientLoader"
+		clientLoader.RunContext = Enum.RunContext.Client
+		clientLoader.Source = script.Source
+		clientLoader.Parent = StarterPlayerScripts
+	end
+end
+
+-- ============================================================================
+-- BAGIAN 2: CLIENT SCRIPT (AutoGui)
+-- ============================================================================
+if RunService:IsClient() then
+	--[[
+		AutoGui (LocalScript)
+		Taruh di: StarterPlayer > StarterPlayerScripts
+		GUI dibuat lewat kode, tidak perlu menyusun UI manual.
+		Mengirim toggle ke server lewat ReplicatedStorage.AutoToggleRemote
+		(dibuat otomatis oleh AutoSystems.server.lua).
+	]]
+
+	local Players = game:GetService("Players")
+	local ReplicatedStorage = game:GetService("ReplicatedStorage")
+	local TweenService = game:GetService("TweenService")
+	local UserInputService = game:GetService("UserInputService")
+
+	local player = Players.LocalPlayer
+	local remote = ReplicatedStorage:WaitForChild("AutoToggleRemote")
+
+	local COLOR_ON = Color3.fromRGB(46, 204, 113)
+	local COLOR_OFF = Color3.fromRGB(192, 57, 43)
+	local COLOR_BG = Color3.fromRGB(25, 25, 30)
+	local COLOR_ROW = Color3.fromRGB(40, 40, 48)
+
+	local FEATURES = {
+		{ mode = "Work", label = "Auto Kerja" },
+		{ mode = "Fish", label = "Auto Fishing" },
+		{ mode = "Reroll", label = "Auto Reroll" },
+		{ mode = "Parry", label = "Auto Parry" },
+	}
+
+	------------------------------------------------------------------
+	-- BUAT GUI
+	------------------------------------------------------------------
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "AutoGui"
+	gui.ResetOnSpawn = false
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.Parent = player:WaitForChild("PlayerGui")
+
+	local frame = Instance.new("Frame")
+	frame.Name = "Main"
+	frame.Size = UDim2.fromOffset(220, 40 + #FEATURES * 42 + 10)
+	frame.Position = UDim2.new(0, 20, 0.5, -frame.Size.Y.Offset / 2)
+	frame.BackgroundColor3 = COLOR_BG
+	frame.BorderSizePixel = 0
+	frame.Active = true
+	frame.Parent = gui
+	Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(1, -40, 0, 36)
+	title.Position = UDim2.fromOffset(12, 2)
+	title.BackgroundTransparency = 1
+	title.Text = "Auto Menu"
+	title.Font = Enum.Font.GothamBold
+	title.TextSize = 16
+	title.TextColor3 = Color3.new(1, 1, 1)
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.Parent = frame
+
+	local minimize = Instance.new("TextButton")
+	minimize.Size = UDim2.fromOffset(28, 28)
+	minimize.Position = UDim2.new(1, -36, 0, 6)
+	minimize.BackgroundColor3 = COLOR_ROW
+	minimize.Text = "–"
+	minimize.Font = Enum.Font.GothamBold
+	minimize.TextSize = 18
+	minimize.TextColor3 = Color3.new(1, 1, 1)
+	minimize.Parent = frame
+	Instance.new("UICorner", minimize).CornerRadius = UDim.new(0, 6)
+
+	local list = Instance.new("Frame")
+	list.Name = "List"
+	list.Size = UDim2.new(1, -16, 1, -46)
+	list.Position = UDim2.fromOffset(8, 40)
+	list.BackgroundTransparency = 1
+	list.Parent = frame
+
+	local layout = Instance.new("UIListLayout", list)
+	layout.Padding = UDim.new(0, 6)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+
+	------------------------------------------------------------------
+	-- BARIS TOGGLE
+	------------------------------------------------------------------
+	local toggles = {} -- [mode] = { enabled, setVisual }
+
+	local function makeRow(index, feature)
+		local row = Instance.new("TextButton")
+		row.Name = feature.mode
+		row.LayoutOrder = index
+		row.Size = UDim2.new(1, 0, 0, 36)
+		row.BackgroundColor3 = COLOR_ROW
+		row.AutoButtonColor = false
+		row.Text = ""
+		row.Parent = list
+		Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
+
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.new(1, -70, 1, 0)
+		label.Position = UDim2.fromOffset(10, 0)
+		label.BackgroundTransparency = 1
+		label.Text = feature.label
+		label.Font = Enum.Font.Gotham
+		label.TextSize = 14
+		label.TextColor3 = Color3.new(1, 1, 1)
+		label.TextXAlignment = Enum.TextXAlignment.Left
+		label.Parent = row
+
+		local pill = Instance.new("Frame")
+		pill.Size = UDim2.fromOffset(44, 22)
+		pill.Position = UDim2.new(1, -54, 0.5, -11)
+		pill.BackgroundColor3 = COLOR_OFF
+		pill.Parent = row
+		Instance.new("UICorner", pill).CornerRadius = UDim.new(1, 0)
+
+		local knob = Instance.new("Frame")
+		knob.Size = UDim2.fromOffset(18, 18)
+		knob.Position = UDim2.fromOffset(2, 2)
+		knob.BackgroundColor3 = Color3.new(1, 1, 1)
+		knob.Parent = pill
+		Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+		local data = { enabled = false }
+
+		local function setVisual(on)
+			data.enabled = on
+			local info = TweenInfo.new(0.15, Enum.EasingStyle.Quad)
+			TweenService:Create(pill, info, { BackgroundColor3 = on and COLOR_ON or COLOR_OFF }):Play()
+			TweenService:Create(knob, info, {
+				Position = on and UDim2.fromOffset(24, 2) or UDim2.fromOffset(2, 2),
+			}):Play()
+		end
+		data.setVisual = setVisual
+
+		row.MouseButton1Click:Connect(function()
+			local newValue = not data.enabled
+			setVisual(newValue)
+			remote:FireServer(feature.mode, newValue)
+		end)
+
+		toggles[feature.mode] = data
+	end
+
+	for i, feature in ipairs(FEATURES) do
+		makeRow(i, feature)
+	end
+
+	------------------------------------------------------------------
+	-- SERVER MEMATIKAN FITUR (mis. uang habis / tidak punya gamepass)
+	------------------------------------------------------------------
+	remote.OnClientEvent:Connect(function(mode, enabled)
+		local t = toggles[mode]
+		if t and typeof(enabled) == "boolean" then
+			t.setVisual(enabled)
+		end
+	end)
+
+	------------------------------------------------------------------
+	-- MINIMIZE
+	------------------------------------------------------------------
+	local fullSize = frame.Size
+	local minimized = false
+	minimize.MouseButton1Click:Connect(function()
+		minimized = not minimized
+		list.Visible = not minimized
+		minimize.Text = minimized and "+" or "–"
+		frame.Size = minimized and UDim2.fromOffset(fullSize.X.Offset, 44) or fullSize
+	end)
+
+	------------------------------------------------------------------
+	-- DRAG (mouse & touch)
+	------------------------------------------------------------------
+	local dragging, dragStart, startPos
+	title.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = frame.Position
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+			or input.UserInputType == Enum.UserInputType.Touch) then
+			local delta = input.Position - dragStart
+			frame.Position = UDim2.new(
+				startPos.X.Scale, startPos.X.Offset + delta.X,
+				startPos.Y.Scale, startPos.Y.Offset + delta.Y
+			)
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+end
