@@ -1,0 +1,743 @@
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+------------------------------------------------------------------
+-- KONFIGURASI INTERVAL & JEDA
+------------------------------------------------------------------
+local CONFIG = {
+	WorkInterval = 1.5,
+	FishCastWait = 3.0,
+	FishCycleDelay = 1.0,
+	RerollInterval = 0.6,
+	TeleportToPrompt = true,
+	-- Pilih slot mana yang ingin di-reroll (kosongkan {} untuk semua slot aktif)
+	TargetRerollSlots = {
+		"FightingStyleSlot",
+		"FirstNameSlot",
+		"LastNameSlot",
+	},
+}
+
+local state = {
+	Work = false,
+	Fish = false,
+	Reroll = false,
+	Parry = false,
+}
+
+------------------------------------------------------------------
+-- HELPER PEMICU KLIK TOMBOL & PROXIMITY PROMPT
+------------------------------------------------------------------
+local function fireGuiButton(btn)
+	if not btn or not (btn:IsA("TextButton") or btn:IsA("ImageButton")) then
+		return false
+	end
+	if firesignal then
+		pcall(firesignal, btn.MouseButton1Click)
+		pcall(firesignal, btn.Activated)
+		return true
+	end
+	return false
+end
+
+local function getPromptCFrame(prompt)
+	local parent = prompt and prompt.Parent
+	if not parent then
+		return nil
+	end
+	if parent:IsA("Attachment") then
+		return parent.WorldCFrame
+	elseif parent:IsA("BasePart") then
+		return parent.CFrame
+	elseif parent:IsA("Model") then
+		return parent:GetPivot()
+	end
+	return nil
+end
+
+local function triggerPrompt(prompt)
+	if not prompt or not prompt:IsA("ProximityPrompt") or not prompt.Enabled then
+		return false
+	end
+
+	local char = player.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local targetCF = getPromptCFrame(prompt)
+
+	if CONFIG.TeleportToPrompt and hrp and targetCF then
+		hrp.CFrame = targetCF * CFrame.new(0, 0, -3)
+		task.wait(0.2)
+	end
+
+	if fireproximityprompt then
+		fireproximityprompt(prompt)
+		return true
+	else
+		prompt:InputHoldBegin()
+		task.wait(prompt.HoldDuration + 0.05)
+		prompt:InputHoldEnd()
+		return true
+	end
+end
+
+local function clickGuiButtonsByKeywords(keywords)
+	local clicked = false
+	local autoGui = playerGui:FindFirstChild("AutoGui")
+
+	for _, guiObj in ipairs(playerGui:GetDescendants()) do
+		if (guiObj:IsA("TextButton") or guiObj:IsA("ImageButton")) and guiObj.Visible then
+			if not (autoGui and guiObj:IsDescendantOf(autoGui)) then
+				local txt = ""
+				if guiObj:IsA("TextButton") then
+					txt = guiObj.Text:lower()
+				else
+					local lbl = guiObj:FindFirstChildWhichIsA("TextLabel")
+					if lbl then
+						txt = lbl.Text:lower()
+					end
+				end
+
+				for _, kw in ipairs(keywords) do
+					if txt:find(kw) then
+						fireGuiButton(guiObj)
+						clicked = true
+						task.wait(0.12)
+						break
+					end
+				end
+			end
+		end
+	end
+	return clicked
+end
+
+------------------------------------------------------------------
+-- 1. AUTO KERJA (Workspace.StoreFB -> ANTAR -> Workspace.DeliveryNPCs)
+------------------------------------------------------------------
+local function hasActiveDeliveryPrompt()
+	local deliveryFolder = workspace:FindFirstChild("DeliveryNPCs")
+	if not deliveryFolder then
+		return false
+	end
+	for _, descendant in ipairs(deliveryFolder:GetDescendants()) do
+		if descendant:IsA("ProximityPrompt") and descendant.Enabled then
+			return true
+		end
+	end
+	return false
+end
+
+local function runAutoWork()
+	if not hasActiveDeliveryPrompt() then
+		local storeFB = workspace:FindFirstChild("StoreFB")
+		local storePrompt = storeFB and storeFB:FindFirstChildWhichIsA("ProximityPrompt", true)
+
+		if storePrompt then
+			triggerPrompt(storePrompt)
+			task.wait(0.4)
+			clickGuiButtonsByKeywords({ "antar", "ambil", "terima" })
+			task.wait(0.3)
+		end
+	end
+
+	local deliveryFolder = workspace:FindFirstChild("DeliveryNPCs")
+	if not deliveryFolder then
+		return
+	end
+
+	for _, descendant in ipairs(deliveryFolder:GetDescendants()) do
+		if not state.Work then
+			break
+		end
+		if descendant:IsA("ProximityPrompt") and descendant.Enabled then
+			triggerPrompt(descendant)
+			task.wait(0.4)
+		end
+	end
+end
+
+------------------------------------------------------------------
+-- 2. AUTO FISHING (Workspace.Fishing + FishingGui.Hud.TextButton)
+------------------------------------------------------------------
+local isFishingBusy = false
+
+local function findFishingRod()
+	local char = player.Character
+	local backpack = player:FindFirstChild("Backpack")
+	local rodKeywords = { "rod", "joran", "pancing", "fish" }
+
+	local function isRodTool(tool)
+		if not tool:IsA("Tool") then
+			return false
+		end
+		local n = tool.Name:lower()
+		for _, kw in ipairs(rodKeywords) do
+			if n:find(kw) then
+				return true
+			end
+		end
+		return false
+	end
+
+	if char then
+		for _, item in ipairs(char:GetChildren()) do
+			if isRodTool(item) then
+				return item, true
+			end
+		end
+	end
+	if backpack then
+		for _, item in ipairs(backpack:GetChildren()) do
+			if isRodTool(item) then
+				return item, false
+			end
+		end
+	end
+	return nil, false
+end
+
+local function ensureRodEquipped()
+	local rod, equipped = findFishingRod()
+	if not rod then
+		local fishingFolder = workspace:FindFirstChild("Fishing")
+		if fishingFolder then
+			for _, desc in ipairs(fishingFolder:GetDescendants()) do
+				if desc:IsA("ProximityPrompt") and desc.Enabled then
+					local action = desc.ActionText:lower()
+					if action:find("joran") or action:find("rod") or action:find("ambil") then
+						triggerPrompt(desc)
+						task.wait(0.5)
+						break
+					end
+				end
+			end
+		end
+		rod, equipped = findFishingRod()
+	end
+
+	if rod and not equipped then
+		local char = player.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if hum then
+			hum:EquipTool(rod)
+		else
+			rod.Parent = char
+		end
+		task.wait(0.25)
+	end
+	return findFishingRod()
+end
+
+local function clickFishingHudButton()
+	local fishGui = playerGui:FindFirstChild("FishingGui")
+	local hud = fishGui and fishGui:FindFirstChild("Hud")
+	local btn = hud and hud:FindFirstChildWhichIsA("TextButton")
+	if btn and btn.Visible then
+		fireGuiButton(btn)
+		return true
+	end
+	return false
+end
+
+local function runAutoFish()
+	if isFishingBusy or not state.Fish then
+		return
+	end
+	isFishingBusy = true
+
+	pcall(function()
+		local rod = ensureRodEquipped()
+		if not state.Fish then
+			return
+		end
+
+		-- Lempar pancing via FishingGui.Hud.TextButton, Tool, & FishingShared.Remotes
+		clickFishingHudButton()
+		if rod and rod:IsA("Tool") then
+			pcall(rod.Activate, rod)
+		end
+
+		local fishShared = ReplicatedStorage:FindFirstChild("FishingShared")
+		local remotes = fishShared and fishShared:FindFirstChild("Remotes")
+		local actionRemote = remotes and remotes:FindFirstChild("Action")
+		local eventRemote = remotes and remotes:FindFirstChild("Event")
+
+		if eventRemote and eventRemote:IsA("RemoteEvent") then
+			pcall(eventRemote.FireServer, eventRemote, "Cast")
+		end
+		if actionRemote and actionRemote:IsA("RemoteFunction") then
+			task.spawn(pcall, actionRemote.InvokeServer, actionRemote, "Cast")
+		end
+
+		local elapsed = 0
+		while elapsed < CONFIG.FishCastWait do
+			if not state.Fish then
+				return
+			end
+			task.wait(0.25)
+			elapsed += 0.25
+		end
+
+		-- Tarik ikan via FishingGui.Hud.TextButton, Tool, & Remotes
+		clickFishingHudButton()
+		if rod and rod:IsA("Tool") then
+			pcall(rod.Activate, rod)
+		end
+
+		if eventRemote and eventRemote:IsA("RemoteEvent") then
+			pcall(eventRemote.FireServer, eventRemote, "Catch")
+			pcall(eventRemote.FireServer, eventRemote, "Reel")
+		end
+		if actionRemote and actionRemote:IsA("RemoteFunction") then
+			task.spawn(pcall, actionRemote.InvokeServer, actionRemote, "Catch")
+			task.spawn(pcall, actionRemote.InvokeServer, actionRemote, "Reel")
+		end
+	end)
+
+	isFishingBusy = false
+end
+
+------------------------------------------------------------------
+-- 3. AUTO REROLL TERINTEGRASI KE PlayerGui.RerollUI (Dari Log F9)
+------------------------------------------------------------------
+local function isTargetSlot(slotName)
+	if #CONFIG.TargetRerollSlots == 0 then
+		return true
+	end
+	for _, target in ipairs(CONFIG.TargetRerollSlots) do
+		if slotName == target then
+			return true
+		end
+	end
+	return false
+end
+
+local function runAutoReroll()
+	local rerollUI = playerGui:FindFirstChild("RerollUI")
+	if not rerollUI then
+		return
+	end
+
+	-- Pastikan RerollUI terbuka
+	if not rerollUI.Enabled then
+		rerollUI.Enabled = true
+	end
+
+	-- Otomatis lewati pop-up konfirmasi rarity jika muncul (ConfirmButton: LANJUT)
+	local confirmBackdrop = rerollUI:FindFirstChild("RarityConfirmBackdrop")
+	local confirmPanel = confirmBackdrop and confirmBackdrop:FindFirstChild("RarityConfirmPanel")
+	local confirmBtn = confirmPanel and confirmPanel:FindFirstChild("ConfirmButton")
+	if confirmBackdrop and confirmBackdrop.Visible and confirmBtn then
+		fireGuiButton(confirmBtn)
+		task.wait(0.15)
+	end
+
+	-- Klik tombol RerollButton pada slot target di MainFrame.MainPanel.Content
+	local mainFrame = rerollUI:FindFirstChild("MainFrame")
+	local mainPanel = mainFrame and mainFrame:FindFirstChild("MainPanel")
+	local content = mainPanel and mainPanel:FindFirstChild("Content")
+	if not content then
+		return
+	end
+
+	for _, row in ipairs(content:GetChildren()) do
+		if row.Name:find("Row") then
+			for _, slot in ipairs(row:GetChildren()) do
+				if isTargetSlot(slot.Name) then
+					local actionFolder = slot:FindFirstChild("RerollButton")
+					local action = actionFolder and actionFolder:FindFirstChild("Action")
+					local btn = action and action:FindFirstChild("RerollButton")
+					if btn then
+						fireGuiButton(btn)
+						task.wait(0.2)
+					end
+				end
+			end
+		end
+	end
+end
+
+------------------------------------------------------------------
+-- 4. AUTO PARRY / COMBAT
+------------------------------------------------------------------
+local function runAutoParry()
+	local combatFolder = ReplicatedStorage:FindFirstChild("CombatRemotes")
+	local blockRemote = combatFolder and combatFolder:FindFirstChild("RequestBlock")
+	if blockRemote and blockRemote:IsA("RemoteEvent") then
+		pcall(blockRemote.FireServer, blockRemote, true)
+	end
+end
+
+------------------------------------------------------------------
+-- 5. CUSTOM UANG VISUAL (Leaderstats + HUD PlayerGui)
+------------------------------------------------------------------
+local function formatNumber(n)
+	local formatted = tostring(math.floor(n))
+	while true do
+		local k
+		formatted, k = string.gsub(formatted, "^(-?%d+)(%d%d%d)", "%1.%2")
+		if k == 0 then
+			break
+		end
+	end
+	return formatted
+end
+
+local function applyVisualMoney(action, amount)
+	local cleanAmount = math.floor(amount)
+	local currencyNames = { "money", "cash", "uang", "coins", "saldo", "rupiah" }
+
+	for _, obj in ipairs(player:GetDescendants()) do
+		if obj:IsA("IntValue") or obj:IsA("NumberValue") then
+			local n = obj.Name:lower()
+			for _, kw in ipairs(currencyNames) do
+				if n:find(kw) then
+					if action == "Add" then
+						obj.Value += cleanAmount
+					elseif action == "Set" then
+						obj.Value = math.max(0, cleanAmount)
+					end
+				end
+			end
+		end
+	end
+
+	local autoGui = playerGui:FindFirstChild("AutoGui")
+	for _, lbl in ipairs(playerGui:GetDescendants()) do
+		if lbl:IsA("TextLabel") and not (autoGui and lbl:IsDescendantOf(autoGui)) then
+			local n = lbl.Name:lower()
+			local t = lbl.Text:lower()
+			if n:find("money") or n:find("cash") or n:find("uang") or n:find("saldo") or t:find("rp") or t:find("%$") then
+				local digitsOnly = lbl.Text:gsub("[^%d]", "")
+				local currentNum = tonumber(digitsOnly) or 0
+				local newNum = (action == "Add") and (currentNum + cleanAmount) or math.max(0, cleanAmount)
+				if t:find("rp") then
+					lbl.Text = "Rp " .. formatNumber(newNum)
+				elseif t:find("%$") then
+					lbl.Text = "$" .. formatNumber(newNum)
+				else
+					lbl.Text = formatNumber(newNum)
+				end
+			end
+		end
+	end
+end
+
+------------------------------------------------------------------
+-- LOOP FITUR
+------------------------------------------------------------------
+task.spawn(function()
+	while true do
+		task.wait(CONFIG.WorkInterval)
+		if state.Work then
+			pcall(runAutoWork)
+		end
+	end
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(CONFIG.FishCycleDelay)
+		if state.Fish and not isFishingBusy then
+			task.spawn(runAutoFish)
+		end
+	end
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(CONFIG.RerollInterval)
+		if state.Reroll then
+			pcall(runAutoReroll)
+		end
+	end
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(0.35)
+		if state.Parry then
+			pcall(runAutoParry)
+		end
+	end
+end)
+
+------------------------------------------------------------------
+-- BUAT GUI (Auto Menu + Quick Open UI F9 + Custom Uang)
+------------------------------------------------------------------
+local COLOR_ON = Color3.fromRGB(46, 204, 113)
+local COLOR_OFF = Color3.fromRGB(192, 57, 43)
+local COLOR_BG = Color3.fromRGB(25, 25, 30)
+local COLOR_ROW = Color3.fromRGB(40, 40, 48)
+local COLOR_ACCENT = Color3.fromRGB(52, 152, 219)
+local COLOR_PURPLE = Color3.fromRGB(142, 68, 173)
+
+local FEATURES = {
+	{ mode = "Work", label = "Auto Kerja" },
+	{ mode = "Fish", label = "Auto Fishing" },
+	{ mode = "Reroll", label = "Auto Reroll (RerollUI)" },
+	{ mode = "Parry", label = "Auto Parry" },
+}
+
+local QUICK_GUIS = {
+	{ name = "RerollUI", label = "Reroll" },
+	{ name = "YakuzaInventory", label = "Tas" },
+	{ name = "BikeGarageUI", label = "Garasi" },
+	{ name = "ServerListGui", label = "Server" },
+}
+
+local oldGui = playerGui:FindFirstChild("AutoGui")
+if oldGui then
+	oldGui:Destroy()
+end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "AutoGui"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = playerGui
+
+local totalHeight = 40 + #FEATURES * 42 + 124
+local frame = Instance.new("Frame")
+frame.Name = "Main"
+frame.Size = UDim2.fromOffset(230, totalHeight)
+frame.Position = UDim2.new(0, 20, 0.5, -totalHeight / 2)
+frame.BackgroundColor3 = COLOR_BG
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Parent = gui
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -40, 0, 36)
+title.Position = UDim2.fromOffset(12, 2)
+title.BackgroundTransparency = 1
+title.Text = "Auto Menu (F9 Sync)"
+title.Font = Enum.Font.GothamBold
+title.TextSize = 15
+title.TextColor3 = Color3.new(1, 1, 1)
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = frame
+
+local minimize = Instance.new("TextButton")
+minimize.Size = UDim2.fromOffset(28, 28)
+minimize.Position = UDim2.new(1, -36, 0, 6)
+minimize.BackgroundColor3 = COLOR_ROW
+minimize.Text = "–"
+minimize.Font = Enum.Font.GothamBold
+minimize.TextSize = 18
+minimize.TextColor3 = Color3.new(1, 1, 1)
+minimize.Parent = frame
+Instance.new("UICorner", minimize).CornerRadius = UDim.new(0, 6)
+
+local list = Instance.new("Frame")
+list.Name = "List"
+list.Size = UDim2.new(1, -16, 1, -46)
+list.Position = UDim2.fromOffset(8, 40)
+list.BackgroundTransparency = 1
+list.Parent = frame
+
+local layout = Instance.new("UIListLayout", list)
+layout.Padding = UDim.new(0, 6)
+layout.SortOrder = Enum.SortOrder.LayoutOrder
+
+local function makeRow(index, feature)
+	local row = Instance.new("TextButton")
+	row.Name = feature.mode
+	row.LayoutOrder = index
+	row.Size = UDim2.new(1, 0, 0, 36)
+	row.BackgroundColor3 = COLOR_ROW
+	row.AutoButtonColor = false
+	row.Text = ""
+	row.Parent = list
+	Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(1, -70, 1, 0)
+	label.Position = UDim2.fromOffset(10, 0)
+	label.BackgroundTransparency = 1
+	label.Text = feature.label
+	label.Font = Enum.Font.Gotham
+	label.TextSize = 13
+	label.TextColor3 = Color3.new(1, 1, 1)
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.Parent = row
+
+	local pill = Instance.new("Frame")
+	pill.Size = UDim2.fromOffset(44, 22)
+	pill.Position = UDim2.new(1, -54, 0.5, -11)
+	pill.BackgroundColor3 = COLOR_OFF
+	pill.Parent = row
+	Instance.new("UICorner", pill).CornerRadius = UDim.new(1, 0)
+
+	local knob = Instance.new("Frame")
+	knob.Size = UDim2.fromOffset(18, 18)
+	knob.Position = UDim2.fromOffset(2, 2)
+	knob.BackgroundColor3 = Color3.new(1, 1, 1)
+	knob.Parent = pill
+	Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+	local enabled = false
+	row.MouseButton1Click:Connect(function()
+		enabled = not enabled
+		state[feature.mode] = enabled
+		local info = TweenInfo.new(0.15, Enum.EasingStyle.Quad)
+		TweenService:Create(pill, info, { BackgroundColor3 = enabled and COLOR_ON or COLOR_OFF }):Play()
+		TweenService:Create(knob, info, {
+			Position = enabled and UDim2.fromOffset(24, 2) or UDim2.fromOffset(2, 2),
+		}):Play()
+
+		if enabled then
+			if feature.mode == "Work" then
+				task.spawn(runAutoWork)
+			elseif feature.mode == "Fish" and not isFishingBusy then
+				task.spawn(runAutoFish)
+			elseif feature.mode == "Reroll" then
+				task.spawn(runAutoReroll)
+			end
+		end
+	end)
+end
+
+for i, feature in ipairs(FEATURES) do
+	makeRow(i, feature)
+end
+
+------------------------------------------------------------------
+-- BARIS QUICK OPEN GUI DARI F9 (RerollUI, YakuzaInventory, dll)
+------------------------------------------------------------------
+local quickRow = Instance.new("Frame")
+quickRow.Name = "QuickGuis"
+quickRow.LayoutOrder = #FEATURES + 1
+quickRow.Size = UDim2.new(1, 0, 0, 30)
+quickRow.BackgroundTransparency = 1
+quickRow.Parent = list
+
+local qLayout = Instance.new("UIListLayout", quickRow)
+qLayout.FillDirection = Enum.FillDirection.Horizontal
+qLayout.Padding = UDim.new(0, 4)
+
+for _, item in ipairs(QUICK_GUIS) do
+	local qBtn = Instance.new("TextButton")
+	qBtn.Size = UDim2.new(0.25, -3, 1, 0)
+	qBtn.BackgroundColor3 = COLOR_PURPLE
+	qBtn.Text = item.label
+	qBtn.Font = Enum.Font.GothamBold
+	qBtn.TextSize = 11
+	qBtn.TextColor3 = Color3.new(1, 1, 1)
+	qBtn.Parent = quickRow
+	Instance.new("UICorner", qBtn).CornerRadius = UDim.new(0, 6)
+
+	qBtn.MouseButton1Click:Connect(function()
+		local target = playerGui:FindFirstChild(item.name)
+		if target and target:IsA("ScreenGui") then
+			target.Enabled = not target.Enabled
+		end
+	end)
+end
+
+------------------------------------------------------------------
+-- PANEL INPUT & TOMBOL CUSTOM UANG (VISUAL)
+------------------------------------------------------------------
+local moneyBox = Instance.new("TextBox")
+moneyBox.Name = "MoneyInput"
+moneyBox.LayoutOrder = #FEATURES + 2
+moneyBox.Size = UDim2.new(1, 0, 0, 32)
+moneyBox.BackgroundColor3 = COLOR_ROW
+moneyBox.PlaceholderText = "Nominal Uang (cth: 10000)"
+moneyBox.Text = ""
+moneyBox.Font = Enum.Font.Gotham
+moneyBox.TextSize = 13
+moneyBox.TextColor3 = Color3.new(1, 1, 1)
+moneyBox.PlaceholderColor3 = Color3.fromRGB(160, 160, 170)
+moneyBox.ClearTextOnFocus = false
+moneyBox.Parent = list
+Instance.new("UICorner", moneyBox).CornerRadius = UDim.new(0, 8)
+
+local btnRow = Instance.new("Frame")
+btnRow.Name = "MoneyButtons"
+btnRow.LayoutOrder = #FEATURES + 3
+btnRow.Size = UDim2.new(1, 0, 0, 32)
+btnRow.BackgroundTransparency = 1
+btnRow.Parent = list
+
+local addBtn = Instance.new("TextButton")
+addBtn.Size = UDim2.new(0.48, 0, 1, 0)
+addBtn.Position = UDim2.fromScale(0, 0)
+addBtn.BackgroundColor3 = COLOR_ON
+addBtn.Text = "+ Tambah"
+addBtn.Font = Enum.Font.GothamBold
+addBtn.TextSize = 13
+addBtn.TextColor3 = Color3.new(1, 1, 1)
+addBtn.Parent = btnRow
+Instance.new("UICorner", addBtn).CornerRadius = UDim.new(0, 8)
+
+local setBtn = Instance.new("TextButton")
+setBtn.Size = UDim2.new(0.48, 0, 1, 0)
+setBtn.Position = UDim2.fromScale(0.52, 0)
+setBtn.BackgroundColor3 = COLOR_ACCENT
+setBtn.Text = "Set Uang"
+setBtn.Font = Enum.Font.GothamBold
+setBtn.TextSize = 13
+setBtn.TextColor3 = Color3.new(1, 1, 1)
+setBtn.Parent = btnRow
+Instance.new("UICorner", setBtn).CornerRadius = UDim.new(0, 8)
+
+addBtn.MouseButton1Click:Connect(function()
+	local num = tonumber(moneyBox.Text)
+	if num and num > 0 then
+		applyVisualMoney("Add", num)
+	end
+end)
+
+setBtn.MouseButton1Click:Connect(function()
+	local num = tonumber(moneyBox.Text)
+	if num and num >= 0 then
+		applyVisualMoney("Set", num)
+	end
+end)
+
+------------------------------------------------------------------
+-- MINIMIZE & DRAG
+------------------------------------------------------------------
+local fullSize = frame.Size
+local minimized = false
+minimize.MouseButton1Click:Connect(function()
+	minimized = not minimized
+	list.Visible = not minimized
+	minimize.Text = minimized and "+" or "–"
+	frame.Size = minimized and UDim2.fromOffset(fullSize.X.Offset, 44) or fullSize
+end)
+
+local dragging, dragStart, startPos
+title.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = input.Position
+		startPos = frame.Position
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+		or input.UserInputType == Enum.UserInputType.Touch) then
+		local delta = input.Position - dragStart
+		frame.Position = UDim2.new(
+			startPos.X.Scale, startPos.X.Offset + delta.X,
+			startPos.Y.Scale, startPos.Y.Offset + delta.Y
+		)
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = false
+	end
+end)
